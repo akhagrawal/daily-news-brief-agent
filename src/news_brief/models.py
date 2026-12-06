@@ -96,11 +96,22 @@ class ExtractedFactStory(BaseModel):
     )
     key_facts: list[str] = Field(
         min_length=2,
+        max_length=5,
+        description=(
+            "2-5 concise, verifiable headline-level factual bullets for fast executive skimming. "
+            "Include concrete numbers, entities, dates, and explicit attribution for claims."
+        ),
+    )
+    detailed_analysis: list[str] = Field(
+        min_length=3,
         max_length=4,
         description=(
-            "2-4 concise, verifiable factual bullets in crisp business language. "
-            "Include concrete numbers, entities, dates, and explicit attribution for claims. "
-            "Strip all speculation, punditry, and filler."
+            "3 to 4 substantive, fact-dense paragraphs (each ~3-4 crisp sentences) providing "
+            "comprehensive coverage of the topic in neutral, filler-free business language: "
+            "(1) core event mechanics & concrete terms/metrics; "
+            "(2) technical, operational, financial, or regulatory context grounded in the sources; "
+            "(3) stakeholder positions, competitive dynamics, and ecosystem ripple effects; "
+            "(4) execution risks, dependencies, and forward strategic outlook for a leading technology company."
         ),
     )
     strategic_implication: str = Field(
@@ -226,6 +237,7 @@ class EnrichedBriefStory(BaseModel):
     domain_id: str
     neutral_headline: str
     key_facts: list[str]
+    detailed_analysis: list[str] = Field(default_factory=list)
     strategic_implication: str
     impact: Literal["HIGH", "MEDIUM", "MONITOR"]
     verification_status: Literal["CORROBORATED", "SINGLE_SOURCE"]
@@ -251,6 +263,7 @@ class BriefMetadata(BaseModel):
     total_clusters_analyzed: int
     total_stories_published: int
     corroborated_story_count: int
+    full_text_articles_enriched: int = 0
     sources_used: list[str]
     models_used: list[str]
     mode: str = "live"

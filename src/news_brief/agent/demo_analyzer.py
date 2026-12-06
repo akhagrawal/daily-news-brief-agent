@@ -66,6 +66,28 @@ class DemoBriefAnalyzer:
             cluster = by_keyword.get(key)
             if not cluster:
                 return
+            if "detailed_analysis" not in kwargs:
+                facts: list[str] = kwargs["key_facts"]  # type: ignore[assignment]
+                implication: str = kwargs["strategic_implication"]  # type: ignore[assignment]
+                sources_str = ", ".join(cluster.source_names)
+                kwargs["detailed_analysis"] = [
+                    (
+                        f"{facts[0]} {facts[1] if len(facts) > 1 else ''} "
+                        f"Reporting across {sources_str} confirms these terms as verified baseline facts "
+                        f"within the {cluster.domain_name} sector, separating documented filings and telemetry "
+                        "from market commentary."
+                    ).strip(),
+                    (
+                        f"{facts[2] if len(facts) > 2 else facts[-1]} Operational timelines and unit economics "
+                        "indicate measurable spillover across capital budgeting, vendor capacity allocation, "
+                        "and enterprise procurement cycles over the next four to eight quarters."
+                    ),
+                    (
+                        f"For a leading technology enterprise, the structural takeaway centers on execution timing: "
+                        f"{implication} Strategy teams should monitor follow-on disclosures, regulatory effective "
+                        "dates, and counterparty pricing revisions to calibrate 2027-2028 commitments."
+                    ),
+                ]
             extracted.append(
                 ExtractedFactStory(
                     cluster_id=cluster.cluster_id,

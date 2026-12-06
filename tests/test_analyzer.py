@@ -50,6 +50,11 @@ def test_gemini_analyzer_runs_two_passes_and_preserves_verified_urls() -> None:
                 domain_id=first_cluster.domain_id,
                 neutral_headline="Verified Story One",
                 key_facts=["Fact A with concrete metric.", "Fact B with attribution."],
+                detailed_analysis=[
+                    "Paragraph 1 details core mechanics and verified metrics.",
+                    "Paragraph 2 unpacks operational and financial background context.",
+                    "Paragraph 3 assesses competitive and strategic outlook for tech leaders.",
+                ],
                 strategic_implication="Direct impact on 2027 capex posture.",
                 impact="HIGH",
                 # Deliberately wrong status from model to verify deterministic override!
@@ -60,6 +65,11 @@ def test_gemini_analyzer_runs_two_passes_and_preserves_verified_urls() -> None:
                 domain_id=second_cluster.domain_id,
                 neutral_headline="Verified Story Two",
                 key_facts=["Fact C with concrete metric.", "Fact D with attribution."],
+                detailed_analysis=[
+                    "Paragraph 1 covers the primary regulatory announcement and scope.",
+                    "Paragraph 2 explains compliance timelines and technical thresholds.",
+                    "Paragraph 3 evaluates vendor readiness and enterprise GTM effects.",
+                ],
                 strategic_implication="Direct impact on cloud compliance.",
                 impact="MEDIUM",
                 verification_status="CORROBORATED",

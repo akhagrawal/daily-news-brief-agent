@@ -316,10 +316,8 @@
     }
 
     .story-card {
-      padding: 7pt 2pt 8pt 2pt;
-      border-bottom: 0.5pt solid #e2e8f0;
-      break-inside: avoid;
-      page-break-inside: avoid;
+      padding: 8pt 2pt 10pt 2pt;
+      border-bottom: 0.75pt solid #cbd5e1;
     }
 
     .story-card:last-child {
@@ -329,7 +327,27 @@
     .story-top {
       display: table;
       width: 100%;
-      margin-bottom: 4pt;
+      margin-bottom: 5pt;
+      break-after: avoid;
+      page-break-after: avoid;
+    }
+
+    .story-analysis {
+      margin: 6pt 0 7pt 0;
+    }
+
+    .story-analysis p {
+      margin: 0 0 5.5pt 0;
+      font-size: 9pt;
+      line-height: 1.48;
+      color: #1e293b;
+      text-align: left;
+      orphans: 2;
+      widows: 2;
+    }
+
+    .story-analysis p:last-child {
+      margin-bottom: 0;
     }
 
     .story-headline-cell {
@@ -593,6 +611,14 @@
         {% endfor %}
       </ul>
 
+      {% if story.detailed_analysis %}
+      <div class="story-analysis">
+        {% for para in story.detailed_analysis %}
+        <p>{{ para }}</p>
+        {% endfor %}
+      </div>
+      {% endif %}
+
       <div class="implication-line">
         <strong>Strategic Implication:</strong> {{ story.strategic_implication }}
       </div>
@@ -639,11 +665,14 @@
   <!-- Methodology Note -->
   <div class="methodology-note">
     <strong>Editorial Methodology &amp; Provenance:</strong>
-    Compiled from {{ brief.metadata.sources_used | join(", ") }} using a two-pass analytical pipeline
-    ({{ brief.metadata.models_used | join(" → ") }}). Pass 1 strips subjective framing, partisan rhetoric,
-    and narrative filler to extract attributable facts; Pass 2 synthesizes cross-domain strategic
-    implications. Stories tagged <em>Corroborated</em> were independently reported by 2+ outlets.
-    Mode: {{ brief.metadata.mode }}.
+    Compiled from {{ brief.metadata.sources_used | join(", ") }}
+    {% if brief.metadata.full_text_articles_enriched %}
+      ({{ brief.metadata.full_text_articles_enriched }} full-text articles fetched)
+    {% endif %}
+    using a two-pass analytical pipeline ({{ brief.metadata.models_used | join(" → ") }}).
+    Pass 1 strips subjective framing, partisan rhetoric, and narrative filler to extract attributable facts
+    and multi-paragraph context; Pass 2 synthesizes cross-domain strategic implications. Stories tagged
+    <em>Corroborated</em> were independently reported by 2+ outlets. Mode: {{ brief.metadata.mode }}.
   </div>
 </body>
 </html>

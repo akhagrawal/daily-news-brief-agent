@@ -51,9 +51,9 @@ def _serialize_clusters(clusters: list[StoryCluster]) -> str:
                     {
                         "source": a.source_name,
                         "published_at": a.published_at.isoformat() if a.published_at else None,
-                        "text": a.combined_text[:1800],
+                        "text": a.combined_text[:4500],
                     }
-                    for a in c.articles[:4]
+                    for a in c.articles[:3]
                 ],
             }
         )
@@ -70,6 +70,7 @@ def assemble_daily_brief(
     sources_used: list[str],
     models_used: list[str],
     mode: str,
+    full_text_articles_enriched: int = 0,
     brief_date: str | None = None,
 ) -> DailyBrief:
     """Combine Pass 1 facts, Pass 2 strategic synthesis, and verified source URLs into a DailyBrief."""
@@ -109,6 +110,7 @@ def assemble_daily_brief(
             domain_id=cluster.domain_id,
             neutral_headline=item.neutral_headline,
             key_facts=item.key_facts,
+            detailed_analysis=item.detailed_analysis,
             strategic_implication=item.strategic_implication,
             impact=item.impact,
             verification_status=verified_status,
@@ -150,6 +152,7 @@ def assemble_daily_brief(
         total_clusters_analyzed=len(clusters),
         total_stories_published=published_count,
         corroborated_story_count=corroborated_count,
+        full_text_articles_enriched=full_text_articles_enriched,
         sources_used=sources_used,
         models_used=models_used,
         mode=mode,
@@ -176,8 +179,8 @@ class GeminiBriefAnalyzer:
         self,
         api_key: str,
         *,
-        fact_model: str = "gemini-2.5-flash",
-        synthesis_model: str = "gemini-2.5-flash",
+        fact_model: str = "gemini-3.5-flash-lite",
+        synthesis_model: str = "gemini-3.5-flash-lite",
         temperature: float = 0.1,
         max_retries: int = 4,
         client: genai.Client | None = None,
@@ -244,6 +247,7 @@ class GeminiBriefAnalyzer:
         total_articles_ingested: int,
         sources_used: list[str],
         mode: str = "live",
+        full_text_articles_enriched: int = 0,
         brief_date: str | None = None,
     ) -> DailyBrief:
         if not clusters:
@@ -251,8 +255,9 @@ class GeminiBriefAnalyzer:
 
         # Pass 1: Fact extraction & editorial neutralization
         logger.info(
-            "Pass 1 (%s): Extracting neutral facts from %d story clusters...",
+            "Pass 1 (%s): Extracting neutral facts & %d-paragraph deep briefs from %d story clusters...",
             self.fact_model,
+            config.brief.paragraphs_per_story,
             len(clusters),
         )
         pass1_prompt = build_pass1_user_prompt(
@@ -260,6 +265,7 @@ class GeminiBriefAnalyzer:
             audience_role=config.brief.audience_role,
             audience_focus=config.brief.audience_focus,
             max_per_domain=config.brief.max_stories_per_domain_in_brief,
+            paragraphs_per_story=config.brief.paragraphs_per_story,
         )
         pass1 = self._call_structured(
             model=self.fact_model,
@@ -304,5 +310,6 @@ class GeminiBriefAnalyzer:
             sources_used=sources_used,
             models_used=models_used,
             mode=mode,
+            full_text_articles_enriched=full_text_articles_enriched,
             brief_date=brief_date,
         )

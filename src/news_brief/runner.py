@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -11,8 +12,10 @@ from news_brief.agent.analyzer import GeminiBriefAnalyzer
 from news_brief.agent.demo_analyzer import DemoBriefAnalyzer
 from news_brief.config import BriefConfig, RuntimeEnv, load_brief_config, load_runtime_env
 from news_brief.delivery.email_sender import SMTPEmailSender
+from news_brief.eval.evaluator import BriefEvalReport, evaluate_brief, format_eval_markdown
 from news_brief.models import DailyBrief
 from news_brief.pipeline.dedup import cluster_articles
+from news_brief.pipeline.fetcher import enrich_clusters_with_full_text
 from news_brief.render.pdf_renderer import BriefRenderer
 from news_brief.sources.base import ingest_articles
 
@@ -26,6 +29,8 @@ class BriefRunResult:
     brief: DailyBrief
     pdf_path: Path
     json_path: Path
+    eval_path: Path
+    eval_report: BriefEvalReport
     email_sent: bool
 
 
@@ -37,9 +42,11 @@ def run_daily_brief(
     demo: bool = False,
     use_gemini_in_demo: bool = False,
     send_email: bool = True,
+    fetch_full_articles: bool | None = None,
+    run_llm_eval: bool | None = None,
     brief_date: str | None = None,
 ) -> BriefRunResult:
-    """Execute the full agent pipeline: ingest -> deduplicate/cluster -> Gemini 2-pass -> PDF -> SMTP."""
+    """Execute the full agent pipeline: ingest -> cluster -> enrich -> Gemini 2-pass -> PDF -> eval -> SMTP."""
     config: BriefConfig = load_brief_config(config_path)
     env: RuntimeEnv = load_runtime_env(env_file)
 
@@ -48,7 +55,7 @@ def run_daily_brief(
     out_dir.mkdir(parents=True, exist_ok=True)
 
     # 1. Ingest news across all configured strategic domains
-    logger.info("Stage 1/5: Ingesting news articles (demo=%s)...", demo)
+    logger.info("Stage 1/6: Ingesting news articles (demo=%s)...", demo)
     raw_articles, providers_used = ingest_articles(
         config,
         newsapi_key=env.newsapi_key,
@@ -59,9 +66,9 @@ def run_daily_brief(
             "No news articles were ingested. Check NEWSAPI_KEY, RSS connectivity, or run with --demo."
         )
 
-    # 2. Deduplicate URLs & cluster overlapping coverage across outlets
+    # 2. Deduplicate URLs, cluster overlapping coverage, and enrich with full article body text
     logger.info(
-        "Stage 2/5: Deduplicating and clustering %d raw articles...",
+        "Stage 2/6: Deduplicating and clustering %d raw articles...",
         len(raw_articles),
     )
     clusters = cluster_articles(raw_articles)
@@ -71,17 +78,27 @@ def run_daily_brief(
         sum(1 for c in clusters if c.is_corroborated),
     )
 
+    should_fetch_full = (
+        config.brief.fetch_full_articles if fetch_full_articles is None else fetch_full_articles
+    )
+    enriched_count = 0
+    if should_fetch_full and not demo:
+        logger.info("Enriching top clustered articles with full body text for multi-paragraph depth...")
+        enriched_count = enrich_clusters_with_full_text(clusters)
+        logger.info("Fetched full article body text for %d articles.", enriched_count)
+
     # 3. Analyze with Gemini 2-pass agent (or offline DemoBriefAnalyzer in demo mode without key)
     should_use_gemini = (not demo) or (use_gemini_in_demo and bool(env.gemini_api_key))
+    fact_model = env.gemini_fact_model or config.llm.fact_extraction_model
+    synthesis_model = env.gemini_synthesis_model or config.llm.synthesis_model
+
     if should_use_gemini:
         if not env.gemini_api_key:
             raise RuntimeError(
                 "GEMINI_API_KEY is required for live analysis. Set it in .env or run with --demo."
             )
-        fact_model = env.gemini_fact_model or config.llm.fact_extraction_model
-        synthesis_model = env.gemini_synthesis_model or config.llm.synthesis_model
         logger.info(
-            "Stage 3/5: Running Gemini 2-pass agent (Pass 1: %s -> Pass 2: %s)...",
+            "Stage 3/6: Running Gemini 2-pass agent (Pass 1: %s -> Pass 2: %s)...",
             fact_model,
             synthesis_model,
         )
@@ -98,11 +115,12 @@ def run_daily_brief(
             total_articles_ingested=len(raw_articles),
             sources_used=providers_used,
             mode=mode,
+            full_text_articles_enriched=enriched_count,
             brief_date=resolved_date,
         )
     else:
         logger.info(
-            "Stage 3/5: Running offline DemoBriefAnalyzer (pass --use-gemini with GEMINI_API_KEY to test live Gemini on demo data)..."
+            "Stage 3/6: Running offline DemoBriefAnalyzer (pass --use-gemini with GEMINI_API_KEY to test live Gemini on demo data)..."
         )
         demo_analyzer = DemoBriefAnalyzer()
         brief = demo_analyzer.analyze(
@@ -119,13 +137,38 @@ def run_daily_brief(
     pdf_path = out_dir / pdf_filename
     json_path = out_dir / f"Executive_Daily_Brief_{resolved_date}.json"
 
-    logger.info("Stage 4/5: Rendering executive PDF to %s...", pdf_path)
+    logger.info("Stage 4/6: Rendering executive PDF to %s...", pdf_path)
     json_path.write_text(brief.model_dump_json(indent=2), encoding="utf-8")
 
     renderer = BriefRenderer()
     renderer.render_pdf(brief, pdf_path)
 
-    # 5. Send email via SMTP (unless --no-email is specified)
+    # 5. Automated quality evaluation (deterministic scorecard + optional LLM-as-a-Judge)
+    do_llm_eval = config.brief.run_llm_eval if run_llm_eval is None else run_llm_eval
+    logger.info("Stage 5/6: Evaluating brief quality (llm_judge=%s)...", do_llm_eval)
+    eval_report = evaluate_brief(
+        brief,
+        config,
+        gemini_api_key=env.gemini_api_key,
+        run_llm_judge=do_llm_eval and bool(env.gemini_api_key),
+        judge_model=synthesis_model,
+    )
+    eval_path = out_dir / f"eval_report_{resolved_date}.json"
+    eval_md_path = out_dir / f"eval_report_{resolved_date}.md"
+    eval_path.write_text(eval_report.model_dump_json(indent=2), encoding="utf-8")
+    eval_markdown = format_eval_markdown(eval_report)
+    eval_md_path.write_text(eval_markdown, encoding="utf-8")
+
+    # Publish scorecard directly to GitHub Actions Job Summary when running in CI
+    gh_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if gh_summary:
+        try:
+            with Path(gh_summary).open("a", encoding="utf-8") as fh:
+                fh.write("\n" + eval_markdown)
+        except OSError as exc:
+            logger.debug("Could not write GITHUB_STEP_SUMMARY: %s", exc)
+
+    # 6. Send email via SMTP (unless --no-email is specified)
     email_sent = False
     if send_email:
         if not env.has_smtp_credentials:
@@ -134,7 +177,7 @@ def run_daily_brief(
                 "Set SMTP_HOST, SMTP_USER, SMTP_PASSWORD, and EMAIL_TO in .env, or pass --no-email."
             )
         logger.info(
-            "Stage 5/5: Delivering PDF via SMTP (%s:%d) to %d recipient(s)...",
+            "Stage 6/6: Delivering PDF via SMTP (%s:%d) to %d recipient(s)...",
             env.smtp_host,
             env.smtp_port,
             len(env.recipients),
@@ -161,11 +204,13 @@ def run_daily_brief(
         )
         email_sent = True
     else:
-        logger.info("Stage 5/5: Email delivery skipped (--no-email).")
+        logger.info("Stage 6/6: Email delivery skipped (--no-email).")
 
     return BriefRunResult(
         brief=brief,
         pdf_path=pdf_path,
         json_path=json_path,
+        eval_path=eval_path,
+        eval_report=eval_report,
         email_sent=email_sent,
     )

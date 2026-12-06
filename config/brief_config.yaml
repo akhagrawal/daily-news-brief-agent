@@ -12,12 +12,16 @@ brief:
   max_articles_per_domain: 8
   max_stories_per_domain_in_brief: 3
   max_cross_domain_connections: 4
+  # Depth controls: target 3-4 fact-dense paragraphs per topic + fetch full article text behind RSS snippets
+  paragraphs_per_story: 3
+  fetch_full_articles: true
+  # Set true to run an extra Gemini-as-a-Judge quality audit on every run (adds 1 API call)
+  run_llm_eval: false
 
 llm:
-  # Using gemini-2.5-flash for both passes keeps daily runs within Google AI Studio's free tier ($0/mo).
-  # If you enable pay-as-you-go billing later, you can upgrade synthesis_model to "gemini-2.5-pro".
+  # Using gemini-3.5-flash-lite for both passes keeps daily runs within Google AI Studio's free tier ($0/mo).
   fact_extraction_model: "gemini-3.5-flash-lite"
-  synthesis_model: "gemini-4-hydrogen"
+  synthesis_model: "gemini-3.5-flash-lite"
   temperature: 0.1
 
 sources:

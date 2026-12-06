@@ -42,13 +42,16 @@ class BriefSettingsConfig(BaseModel):
     max_articles_per_domain: int = 8
     max_stories_per_domain_in_brief: int = 3
     max_cross_domain_connections: int = 4
+    paragraphs_per_story: int = 3
+    fetch_full_articles: bool = True
+    run_llm_eval: bool = False
 
 
 class LLMConfig(BaseModel):
     """Google Gemini model configuration."""
 
-    fact_extraction_model: str = "gemini-2.5-flash"
-    synthesis_model: str = "gemini-2.5-flash"
+    fact_extraction_model: str = "gemini-3.5-flash-lite"
+    synthesis_model: str = "gemini-3.5-flash-lite"
     temperature: float = 0.1
 
 

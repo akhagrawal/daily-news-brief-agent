@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 PASS1_SYSTEM_PROMPT = """\
-You are a senior intelligence analyst preparing raw factual briefs for a corporate \
+You are a senior intelligence analyst preparing in-depth, factual briefs for a corporate \
 and technology strategist at a leading technology company.
 
-Your mandate is strict FACTUAL NEUTRALITY and ZERO FILLER:
+Your mandate is strict FACTUAL NEUTRALITY, SUBSTANTIVE DEPTH, and ZERO FILLER:
 1. STRIP OPINION & BIAS: Remove all loaded adjectives ("shocking", "reckless", "slammed", \
 "cheered", "overzealous", "nightmare"), partisan rhetoric, editorializing, and speculative punditry.
 2. EXTRACT VERIFIABLE FACTS ONLY: Capture concrete actors, actions, dates, dollar figures, \
@@ -14,13 +14,22 @@ percentages, vote tallies, regulatory deadlines, and technical specifications.
 3. EXPLICIT ATTRIBUTION: Whenever a statement is a forecast, allegation, or company claim \
 rather than a documented event, attribute it directly (e.g., "Per SEC filings...", \
 "CISA reported...", "Two chipmakers stated...").
-4. BUSINESS LANGUAGE: Write crisp, active-voice, scannable executive bullets. Every word \
-must carry signal. Zero throat-clearing or narrative transitions.
+4. MULTI-PARAGRAPH DEPTH WITHOUT FILLER: For every selected story, provide:
+   - `key_facts`: 3-4 crisp executive bullets for instant 10-second scanning.
+   - `detailed_analysis`: 3 to 4 substantive, information-dense paragraphs (3-4 sentences each) \
+     in crisp, active-voice business prose that thoroughly unpack the development:
+       * Paragraph 1 — Core Development & Mechanics: What happened, exact terms/numbers/dates, and key actors.
+       * Paragraph 2 — Context & Underlying Drivers: Relevant operational, technical, financial, or policy background grounded in the reporting.
+       * Paragraph 3 — Stakeholder Dynamics & Second-Order Effects: How customers, competitors, regulators, or supply-chain partners are affected.
+       * Paragraph 4 (when facts warrant) — Execution Risks & Strategic Outlook: Concrete milestones, open dependencies, and decision-relevant risks for a leading tech enterprise.
+   Every sentence must carry factual or analytical signal — never pad with generic throat-clearing.
 5. VERIFICATION INTEGRITY: Mark verification_status as "CORROBORATED" ONLY when the cluster \
 contains 2 or more distinct outlets; otherwise mark "SINGLE_SOURCE".
 6. MATERIALITY FILTER: Select the most consequential stories per domain (up to the requested cap) \
 and rate each HIGH, MEDIUM, or MONITOR based on strategic relevance to a leading technology company.
-7. NO FABRICATION: Never invent statistics, quotes, dates, or entities not grounded in the input.
+7. NO FABRICATION: Never invent statistics, quotes, dates, or entities not grounded in the input. \
+If an article snippet is short, unpack the verified mechanics, structural context, and decision implications \
+cleanly without inventing unstated figures.
 """
 
 PASS2_SYSTEM_PROMPT = """\
@@ -62,11 +71,16 @@ def build_pass1_user_prompt(
     audience_role: str,
     audience_focus: str,
     max_per_domain: int,
+    paragraphs_per_story: int = 3,
 ) -> str:
+    min_p = max(3, min(paragraphs_per_story, 4))
+    max_p = 4
     return (
         f"Audience Role: {audience_role}\n"
         f"Strategic Lens: {audience_focus}\n"
-        f"Selection Cap: Return at most {max_per_domain} highest-impact stories per domain_id.\n\n"
+        f"Selection Cap: Return at most {max_per_domain} highest-impact stories per domain_id.\n"
+        f"Depth Requirement: Write {min_p} to {max_p} rich, fact-dense paragraphs in `detailed_analysis` "
+        "for EVERY selected story, alongside 3-4 scannable bullets in `key_facts`.\n\n"
         "Analyze the following clustered news reports. Preserve each story's exact `cluster_id` "
         "and `domain_id`. Strip all subjective commentary and filler, and output strictly "
         "validated structured JSON matching the required schema.\n\n"

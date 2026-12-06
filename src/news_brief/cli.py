@@ -52,6 +52,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Generate the PDF and JSON locally without sending an email.",
     )
     parser.add_argument(
+        "--no-full-text",
+        action="store_true",
+        help="Skip fetching full article HTML bodies (use RSS/API snippets only).",
+    )
+    parser.add_argument(
+        "--eval-llm",
+        action="store_true",
+        help="Run an optional Gemini-as-a-Judge quality audit and save improvement suggestions.",
+    )
+    parser.add_argument(
         "--date",
         type=str,
         default=None,
@@ -87,15 +97,20 @@ def main(argv: list[str] | None = None) -> int:
             demo=args.demo,
             use_gemini_in_demo=args.use_gemini,
             send_email=not args.no_email,
+            fetch_full_articles=False if args.no_full_text else None,
+            run_llm_eval=True if args.eval_llm else None,
             brief_date=args.date,
         )
     except Exception as exc:
         logging.getLogger(__name__).error("Brief generation failed: %s", exc)
         return 1
 
+    ev = result.eval_report
     print("\nDaily Brief Generated Successfully")
     print(f"  PDF:     {result.pdf_path.resolve()}")
     print(f"  JSON:    {result.json_path.resolve()}")
+    print(f"  Eval:    {result.eval_path.resolve()} ({ev.overall_status}: "
+          f"{ev.avg_paragraphs_per_story} paras/story, {ev.avg_words_per_story} words/story)")
     print(f"  Stories: {result.brief.metadata.total_stories_published} published "
           f"({result.brief.metadata.corroborated_story_count} corroborated)")
     print(f"  Email:   {'Sent' if result.email_sent else 'Skipped (--no-email)'}")

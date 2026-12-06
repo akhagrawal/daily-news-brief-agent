@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>{{ brief.title }} — {{ brief.metadata.brief_date }}</title>
+  <style>
+    @page {
+      size: letter;
+      margin: 0.65in 0.58in 0.72in 0.58in;
+      @top-left {
+        content: "{{ brief.title | upper }}";
+        font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
+        font-size: 7.5pt;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        color: #64748b;
+        border-bottom: 0.5pt solid #cbd5e1;
+        padding-bottom: 5pt;
+        margin-bottom: 8pt;
+      }
+      @top-right {
+        content: "{{ brief.metadata.brief_date }}";
+        font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
+        font-size: 7.5pt;
+        font-weight: 600;
+        color: #64748b;
+        border-bottom: 0.5pt solid #cbd5e1;
+        padding-bottom: 5pt;
+        margin-bottom: 8pt;
+      }
+      @bottom-left {
+        content: "Fact-First Executive Brief  •  Generated {{ brief.metadata.generated_at_utc }}";
+        font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
+        font-size: 7pt;
+        color: #64748b;
+        border-top: 0.5pt solid #cbd5e1;
+        padding-top: 6pt;
+      }
+      @bottom-right {
+        content: "Page " counter(page) " of " counter(pages);
+        font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
+        font-size: 7.5pt;
+        font-weight: 600;
+        color: #334155;
+        border-top: 0.5pt solid #cbd5e1;
+        padding-top: 6pt;
+      }
+    }
+
+    @page :first {
+      margin-top: 0.48in;
+      @top-left { content: none; border: none; }
+      @top-right { content: none; border: none; }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
+      font-size: 9.2pt;
+      line-height: 1.44;
+      color: #1e293b;
+    }
+
+    /* --- Masthead --- */
+    .masthead {
+      background-color: #0f1e36;
+      color: #ffffff;
+      padding: 18pt 20pt 15pt 20pt;
+      border-bottom: 3pt solid #c98a2c;
+      border-radius: 3pt 3pt 0 0;
+    }
+
+    .masthead-kicker {
+      font-size: 7.5pt;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #e2b56b;
+      margin-bottom: 5pt;
+    }
+
+    .masthead h1 {
+      font-family: "Bitstream Charter", "Liberation Serif", Georgia, serif;
+      font-size: 20pt;
+      font-weight: 700;
+      margin: 0 0 4pt 0;
+      letter-spacing: -0.01em;
+      color: #ffffff;
+    }
+
+    .masthead-sub {
+      font-size: 9.5pt;
+      color: #cbd5e1;
+      margin: 0;
+    }
+
+    .meta-strip {
+      display: table;
+      width: 100%;
+      background-color: #f8fafc;
+      border: 0.75pt solid #cbd5e1;
+      border-top: none;
+      margin-bottom: 15pt;
+      border-radius: 0 0 3pt 3pt;
+    }
+
+    .meta-cell {
+      display: table-cell;
+      padding: 7pt 10pt;
+      border-right: 0.5pt solid #e2e8f0;
+      vertical-align: top;
+    }
+
+    .meta-cell:last-child {
+      border-right: none;
+    }
+
+    .meta-label {
+      font-size: 6.8pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #64748b;
+      margin-bottom: 2pt;
+    }
+
+    .meta-value {
+      font-size: 8.6pt;
+      font-weight: 700;
+      color: #0f1e36;
+    }
+
+    /* --- Section Headings --- */
+    .section-header {
+      margin: 14pt 0 8pt 0;
+      padding-bottom: 4pt;
+      border-bottom: 1.5pt solid #0f1e36;
+      break-after: avoid;
+      page-break-after: avoid;
+    }
+
+    .section-kicker {
+      font-size: 7pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: #b47318;
+      margin-bottom: 1pt;
+    }
+
+    .section-title {
+      font-family: "Bitstream Charter", "Liberation Serif", Georgia, serif;
+      font-size: 13.5pt;
+      font-weight: 700;
+      color: #0f1e36;
+      margin: 0;
+    }
+
+    /* --- Executive Snapshot --- */
+    .snapshot-box {
+      background-color: #f8fafc;
+      border: 0.75pt solid #cbd5e1;
+      border-left: 3.5pt solid #0f1e36;
+      padding: 10pt 14pt;
+      margin-bottom: 14pt;
+      break-inside: avoid;
+    }
+
+    .snapshot-list {
+      margin: 0;
+      padding-left: 14pt;
+    }
+
+    .snapshot-list li {
+      margin-bottom: 5.5pt;
+      color: #0f172a;
+      font-size: 9.3pt;
+    }
+
+    .snapshot-list li:last-child {
+      margin-bottom: 0;
+    }
+
+    /* --- Cross-Domain Connections --- */
+    .connection-card {
+      border: 0.75pt solid #cbd5e1;
+      border-left: 3pt solid #c98a2c;
+      border-radius: 2pt;
+      padding: 9pt 12pt;
+      margin-bottom: 9pt;
+      background-color: #ffffff;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .connection-top {
+      display: table;
+      width: 100%;
+      margin-bottom: 4pt;
+    }
+
+    .connection-title-cell {
+      display: table-cell;
+      vertical-align: middle;
+    }
+
+    .connection-horizon-cell {
+      display: table-cell;
+      text-align: right;
+      vertical-align: middle;
+      width: 115pt;
+    }
+
+    .connection-title {
+      font-family: "Bitstream Charter", "Liberation Serif", Georgia, serif;
+      font-size: 10.8pt;
+      font-weight: 700;
+      color: #0f1e36;
+      margin: 0;
+    }
+
+    .horizon-badge {
+      display: inline-block;
+      font-size: 6.8pt;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      padding: 2pt 6pt;
+      border-radius: 2pt;
+      background-color: #fef3c7;
+      color: #92400e;
+      border: 0.5pt solid #f59e0b;
+    }
+
+    .pill-row {
+      margin: 3pt 0 6pt 0;
+    }
+
+    .domain-pill {
+      display: inline-block;
+      font-size: 7pt;
+      font-weight: 600;
+      color: #334155;
+      background-color: #eef2f6;
+      border: 0.5pt solid #cbd5e1;
+      border-radius: 2pt;
+      padding: 1.5pt 5pt;
+      margin-right: 4pt;
+      margin-bottom: 2pt;
+    }
+
+    .connection-synthesis {
+      margin: 0 0 6pt 0;
+      color: #1e293b;
+      font-size: 9pt;
+    }
+
+    .linked-stories {
+      font-size: 7.8pt;
+      color: #475569;
+      margin: 0 0 6pt 0;
+    }
+
+    .linked-stories strong {
+      color: #334155;
+    }
+
+    .takeaway-bar {
+      background-color: #f1f5f9;
+      border-left: 2.5pt solid #0f1e36;
+      padding: 5.5pt 8pt;
+      font-size: 8.8pt;
+      color: #0f172a;
+    }
+
+    .takeaway-bar strong {
+      color: #0f1e36;
+      text-transform: uppercase;
+      font-size: 7.5pt;
+      letter-spacing: 0.05em;
+      margin-right: 3pt;
+    }
+
+    /* --- Domain Sections --- */
+    .domain-block {
+      margin-top: 12pt;
+    }
+
+    .domain-header {
+      background-color: #eef2f7;
+      border-top: 1.5pt solid #0f1e36;
+      border-bottom: 0.5pt solid #cbd5e1;
+      padding: 6pt 10pt;
+      margin-bottom: 7pt;
+      break-after: avoid;
+      page-break-after: avoid;
+    }
+
+    .domain-name {
+      font-family: "Bitstream Charter", "Liberation Serif", Georgia, serif;
+      font-size: 11.2pt;
+      font-weight: 700;
+      color: #0f1e36;
+      margin: 0 0 2pt 0;
+    }
+
+    .domain-bottom-line {
+      font-size: 8.4pt;
+      font-style: italic;
+      color: #334155;
+      margin: 0;
+    }
+
+    .story-card {
+      padding: 7pt 2pt 8pt 2pt;
+      border-bottom: 0.5pt solid #e2e8f0;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .story-card:last-child {
+      border-bottom: none;
+    }
+
+    .story-top {
+      display: table;
+      width: 100%;
+      margin-bottom: 4pt;
+    }
+
+    .story-headline-cell {
+      display: table-cell;
+      vertical-align: top;
+      padding-right: 8pt;
+    }
+
+    .story-badges-cell {
+      display: table-cell;
+      text-align: right;
+      vertical-align: top;
+      white-space: nowrap;
+      width: 130pt;
+    }
+
+    .story-headline {
+      font-size: 9.8pt;
+      font-weight: 700;
+      color: #0f172a;
+      margin: 0;
+      line-height: 1.3;
+    }
+
+    .badge {
+      display: inline-block;
+      font-size: 6.5pt;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      padding: 1.5pt 4.5pt;
+      border-radius: 2pt;
+      margin-left: 3pt;
+      text-transform: uppercase;
+    }
+
+    .badge-high {
+      background-color: #fee2e2;
+      color: #991b1b;
+      border: 0.5pt solid #fca5a5;
+    }
+
+    .badge-medium {
+      background-color: #e0f2fe;
+      color: #075985;
+      border: 0.5pt solid #7dd3fc;
+    }
+
+    .badge-monitor {
+      background-color: #f1f5f9;
+      color: #475569;
+      border: 0.5pt solid #cbd5e1;
+    }
+
+    .badge-corroborated {
+      background-color: #dcfce7;
+      color: #166534;
+      border: 0.5pt solid #86efac;
+    }
+
+    .badge-single {
+      background-color: #f8fafc;
+      color: #64748b;
+      border: 0.5pt solid #cbd5e1;
+    }
+
+    .fact-list {
+      margin: 3pt 0 5pt 0;
+      padding-left: 14pt;
+    }
+
+    .fact-list li {
+      margin-bottom: 2.8pt;
+      font-size: 8.85pt;
+      color: #1e293b;
+    }
+
+    .implication-line {
+      font-size: 8.6pt;
+      color: #0f1e36;
+      background-color: #f8fafc;
+      padding: 4pt 7pt;
+      border-left: 2pt solid #64748b;
+      margin: 4pt 0 4pt 0;
+    }
+
+    .implication-line strong {
+      color: #0f1e36;
+    }
+
+    .sources-line {
+      font-size: 7.4pt;
+      color: #64748b;
+      margin: 2pt 0 0 0;
+    }
+
+    .sources-line a {
+      color: #1d4ed8;
+      text-decoration: none;
+    }
+
+    /* --- Watchlist Table --- */
+    .watchlist-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 6pt;
+      font-size: 8.4pt;
+    }
+
+    .watchlist-table th {
+      background-color: #0f1e36;
+      color: #ffffff;
+      text-align: left;
+      padding: 6pt 7pt;
+      font-size: 7.4pt;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .watchlist-table td {
+      padding: 6pt 7pt;
+      border-bottom: 0.5pt solid #cbd5e1;
+      vertical-align: top;
+    }
+
+    .watchlist-table tr:nth-child(even) td {
+      background-color: #f8fafc;
+    }
+
+    .watchlist-table tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    /* --- Methodology Footer --- */
+    .methodology-note {
+      margin-top: 14pt;
+      padding: 8pt 10pt;
+      background-color: #f8fafc;
+      border: 0.5pt solid #cbd5e1;
+      font-size: 7.5pt;
+      color: #475569;
+      break-inside: avoid;
+    }
+
+    .methodology-note strong {
+      color: #1e293b;
+    }
+  </style>
+</head>
+<body>
+  <!-- Masthead -->
+  <div class="masthead">
+    <div class="masthead-kicker">Executive Daily Intelligence  •  {{ brief.metadata.brief_date }}</div>
+    <h1>{{ brief.title }}</h1>
+    <p class="masthead-sub">{{ brief.subtitle }}</p>
+  </div>
+
+  <!-- Metadata Strip -->
+  <div class="meta-strip">
+    <div class="meta-cell" style="width: 34%;">
+      <div class="meta-label">Prepared For</div>
+      <div class="meta-value">{{ brief.audience_role }}</div>
+    </div>
+    <div class="meta-cell" style="width: 18%;">
+      <div class="meta-label">Coverage</div>
+      <div class="meta-value">{{ brief.metadata.total_stories_published }} Stories ({{ brief.domain_sections | length }} Domains)</div>
+    </div>
+    <div class="meta-cell" style="width: 20%;">
+      <div class="meta-label">Verification</div>
+      <div class="meta-value">{{ brief.metadata.corroborated_story_count }} Multi-Source Corroborated</div>
+    </div>
+    <div class="meta-cell" style="width: 28%;">
+      <div class="meta-label">Ingestion Pipeline</div>
+      <div class="meta-value">{{ brief.metadata.total_articles_ingested }} Articles → {{ brief.metadata.total_clusters_analyzed }} Clusters</div>
+    </div>
+  </div>
+
+  <!-- Section 1: Executive Snapshot -->
+  <div class="section-header" style="margin-top: 6pt;">
+    <div class="section-kicker">Section 01  •  Bottom Line Up Front</div>
+    <h2 class="section-title">Executive Snapshot</h2>
+  </div>
+  <div class="snapshot-box">
+    <ul class="snapshot-list">
+      {% for bullet in brief.executive_snapshot %}
+      <li>{{ bullet }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+
+  <!-- Section 2: Connecting the Dots -->
+  <div class="section-header">
+    <div class="section-kicker">Section 02  •  Cross-Article Strategic Synthesis</div>
+    <h2 class="section-title">Connecting the Dots: Takeaways for Technology Strategy</h2>
+  </div>
+  {% for conn in brief.cross_domain_connections %}
+  <div class="connection-card">
+    <div class="connection-top">
+      <div class="connection-title-cell">
+        <h3 class="connection-title">{{ loop.index }}. {{ conn.title }}</h3>
+      </div>
+      <div class="connection-horizon-cell">
+        <span class="horizon-badge">{{ conn.time_horizon }}</span>
+      </div>
+    </div>
+    <div class="pill-row">
+      {% for d in conn.connected_domains %}
+      <span class="domain-pill">{{ d }}</span>
+      {% endfor %}
+    </div>
+    <p class="connection-synthesis">{{ conn.synthesis }}</p>
+    <p class="linked-stories">
+      <strong>Linked Signals:</strong> {{ conn.linked_headlines | join("  •  ") }}
+    </p>
+    <div class="takeaway-bar">
+      <strong>Strategic Takeaway:</strong> {{ conn.strategist_takeaway }}
+    </div>
+  </div>
+  {% endfor %}
+
+  <!-- Section 3: Domain Briefings -->
+  <div class="section-header">
+    <div class="section-kicker">Section 03  •  Verified Factual Reporting by Domain</div>
+    <h2 class="section-title">Global Domain Briefings</h2>
+  </div>
+
+  {% for section in brief.domain_sections %}
+  <div class="domain-block">
+    <div class="domain-header">
+      <h3 class="domain-name">{{ section.domain_name }}</h3>
+      <p class="domain-bottom-line">Net Takeaway: {{ section.bottom_line }}</p>
+    </div>
+
+    {% for story in section.stories %}
+    <div class="story-card">
+      <div class="story-top">
+        <div class="story-headline-cell">
+          <h4 class="story-headline">{{ story.neutral_headline }}</h4>
+        </div>
+        <div class="story-badges-cell">
+          {% if story.impact == "HIGH" %}
+          <span class="badge badge-high">High Impact</span>
+          {% elif story.impact == "MEDIUM" %}
+          <span class="badge badge-medium">Medium</span>
+          {% else %}
+          <span class="badge badge-monitor">Monitor</span>
+          {% endif %}
+
+          {% if story.verification_status == "CORROBORATED" %}
+          <span class="badge badge-corroborated">Corroborated</span>
+          {% else %}
+          <span class="badge badge-single">Single Source</span>
+          {% endif %}
+        </div>
+      </div>
+
+      <ul class="fact-list">
+        {% for fact in story.key_facts %}
+        <li>{{ fact }}</li>
+        {% endfor %}
+      </ul>
+
+      <div class="implication-line">
+        <strong>Strategic Implication:</strong> {{ story.strategic_implication }}
+      </div>
+
+      <p class="sources-line">
+        Sources:
+        {% for src in story.sources %}
+          <a href="{{ src.url }}">{{ src.name }}</a>{% if not loop.last %} · {% endif %}
+        {% endfor %}
+      </p>
+    </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+
+  <!-- Section 4: Risk & Catalyst Watchlist -->
+  {% if brief.watchlist %}
+  <div class="section-header">
+    <div class="section-kicker">Section 04  •  Forward Radar</div>
+    <h2 class="section-title">Key Catalysts &amp; Strategic Watchlist</h2>
+  </div>
+  <table class="watchlist-table">
+    <thead>
+      <tr>
+        <th style="width: 26%;">Catalyst</th>
+        <th style="width: 20%;">Domain</th>
+        <th style="width: 14%;">Window</th>
+        <th style="width: 40%;">Strategic Trigger</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in brief.watchlist %}
+      <tr>
+        <td><strong>{{ item.catalyst }}</strong></td>
+        <td>{{ item.domain }}</td>
+        <td>{{ item.expected_window }}</td>
+        <td>{{ item.strategic_trigger }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  <!-- Methodology Note -->
+  <div class="methodology-note">
+    <strong>Editorial Methodology &amp; Provenance:</strong>
+    Compiled from {{ brief.metadata.sources_used | join(", ") }} using a two-pass analytical pipeline
+    ({{ brief.metadata.models_used | join(" → ") }}). Pass 1 strips subjective framing, partisan rhetoric,
+    and narrative filler to extract attributable facts; Pass 2 synthesizes cross-domain strategic
+    implications. Stories tagged <em>Corroborated</em> were independently reported by 2+ outlets.
+    Mode: {{ brief.metadata.mode }}.
+  </div>
+</body>
+</html>

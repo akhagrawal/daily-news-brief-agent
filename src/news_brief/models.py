@@ -1,0 +1,269 @@
+"""Pydantic schemas for ingestion, fact extraction, strategic synthesis, and rendering."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from enum import Enum
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class ImpactLevel(str, Enum):
+    """Materiality rating for a technology strategist."""
+
+    HIGH = "HIGH"
+    MEDIUM = "MEDIUM"
+    MONITOR = "MONITOR"
+
+
+class SourceCitation(BaseModel):
+    """Attribution for a news report."""
+
+    name: str = Field(description="Publishing outlet or wire service name.")
+    url: str = Field(description="Canonical article URL.")
+    published_at: str | None = Field(
+        default=None, description="ISO-8601 publication timestamp if available."
+    )
+
+
+class RawArticle(BaseModel):
+    """Normalized article ingested from any news API or RSS feed."""
+
+    title: str
+    description: str = ""
+    content: str = ""
+    url: str
+    source_name: str
+    published_at: datetime | None = None
+    domain_id: str
+    domain_name: str
+    provider: str = Field(description="Ingestion backend: newsapi, rss, or demo.")
+
+    @property
+    def combined_text(self) -> str:
+        """Return deduplicated title + description + content snippet for analysis."""
+        parts = [self.title.strip()]
+        if self.description and self.description.strip() not in parts[0]:
+            parts.append(self.description.strip())
+        if self.content and self.content.strip():
+            # NewsAPI truncates content with '[+1234 chars]'; strip that noise
+            cleaned = self.content.split("[+")[0].strip()
+            if cleaned and cleaned not in " ".join(parts):
+                parts.append(cleaned)
+        return "\n".join(parts)
+
+
+class StoryCluster(BaseModel):
+    """One distinct real-world event corroborated by one or more articles."""
+
+    cluster_id: str
+    domain_id: str
+    domain_name: str
+    canonical_title: str
+    articles: list[RawArticle]
+
+    @property
+    def source_names(self) -> list[str]:
+        seen: set[str] = set()
+        ordered: list[str] = []
+        for article in self.articles:
+            if article.source_name not in seen:
+                seen.add(article.source_name)
+                ordered.append(article.source_name)
+        return ordered
+
+    @property
+    def is_corroborated(self) -> bool:
+        return len(self.source_names) >= 2
+
+
+# ---------------------------------------------------------------------------
+# Pass 1: Fact Extraction & Neutralization (Gemini Structured Output)
+# ---------------------------------------------------------------------------
+
+
+class ExtractedFactStory(BaseModel):
+    """A single de-biased, filler-free factual summary of a clustered event."""
+
+    cluster_id: str = Field(description="Matching cluster_id from the input payload.")
+    domain_id: str = Field(description="Strategic domain identifier.")
+    neutral_headline: str = Field(
+        description=(
+            "Objective, matter-of-fact headline under 16 words. "
+            "No clickbait, loaded adjectives, or editorializing."
+        )
+    )
+    key_facts: list[str] = Field(
+        min_length=2,
+        max_length=4,
+        description=(
+            "2-4 concise, verifiable factual bullets in crisp business language. "
+            "Include concrete numbers, entities, dates, and explicit attribution for claims. "
+            "Strip all speculation, punditry, and filler."
+        ),
+    )
+    strategic_implication: str = Field(
+        description=(
+            "One sharp, outcome-oriented sentence explaining why this matters for "
+            "a strategist at a leading technology company."
+        )
+    )
+    impact: Literal["HIGH", "MEDIUM", "MONITOR"] = Field(
+        description="Materiality to a large technology enterprise's strategy."
+    )
+    verification_status: Literal["CORROBORATED", "SINGLE_SOURCE"] = Field(
+        description="CORROBORATED if confirmed by 2+ independent outlets, else SINGLE_SOURCE."
+    )
+    bias_stripped_note: str = Field(
+        default="",
+        description=(
+            "Optional short note if opinionated framing or unverified claims were "
+            "intentionally excluded from the source text."
+        ),
+    )
+
+
+class Pass1ExtractionOutput(BaseModel):
+    """Structured output returned by Pass 1 fact extraction."""
+
+    stories: list[ExtractedFactStory]
+
+
+# ---------------------------------------------------------------------------
+# Pass 2: Cross-Article Synthesis & Tech Strategy Takeaways
+# ---------------------------------------------------------------------------
+
+
+class CrossDomainConnection(BaseModel):
+    """Synthesizes non-obvious links across 2+ distinct news stories."""
+
+    title: str = Field(
+        description="Executive theme title (max 12 words) naming the strategic pattern."
+    )
+    connected_domains: list[str] = Field(
+        min_length=1,
+        description="Names of the domains connected by this insight.",
+    )
+    linked_headlines: list[str] = Field(
+        min_length=2,
+        description="Exact neutral headlines of the 2+ stories being connected.",
+    )
+    synthesis: str = Field(
+        description=(
+            "2-3 crisp sentences explaining the causal or structural connection "
+            "between these developments and the second-order market effect."
+        )
+    )
+    strategist_takeaway: str = Field(
+        description=(
+            "Concrete, outcome-oriented recommendation or strategic question for "
+            "leadership (e.g., capex, pricing, supply resilience, M&A, policy positioning)."
+        )
+    )
+    time_horizon: Literal["IMMEDIATE (0-3M)", "NEAR-TERM (3-12M)", "STRUCTURAL (12M+)"] = (
+        Field(description="Decision horizon for the strategic takeaway.")
+    )
+
+
+class WatchlistItem(BaseModel):
+    """Upcoming catalyst, regulatory milestone, or macro trigger to monitor."""
+
+    catalyst: str = Field(description="Specific upcoming event, decision, or indicator.")
+    domain: str = Field(description="Relevant strategic domain name.")
+    expected_window: str = Field(
+        description="Expected date or timeframe (e.g., 'Next 2 weeks', 'Q1 2027', 'Ongoing')."
+    )
+    strategic_trigger: str = Field(
+        description="What concrete outcome would require a strategic response."
+    )
+
+
+class DomainTakeaway(BaseModel):
+    """Bottom-line strategic synthesis for one domain section."""
+
+    domain_id: str
+    bottom_line: str = Field(
+        description="One concise executive sentence summarizing the day's net takeaway for this domain."
+    )
+
+
+class Pass2SynthesisOutput(BaseModel):
+    """Structured output returned by Pass 2 strategic synthesis."""
+
+    executive_snapshot: list[str] = Field(
+        min_length=3,
+        max_length=5,
+        description=(
+            "3-5 bottom-line-up-front (BLUF) executive bullets summarizing the most "
+            "consequential verified shifts globally today."
+        ),
+    )
+    cross_domain_connections: list[CrossDomainConnection] = Field(
+        min_length=1,
+        max_length=4,
+        description="2-4 cross-article strategic syntheses connecting the dots across stories.",
+    )
+    domain_takeaways: list[DomainTakeaway] = Field(
+        description="One concise bottom-line takeaway per active domain."
+    )
+    watchlist: list[WatchlistItem] = Field(
+        min_length=2,
+        max_length=5,
+        description="Key upcoming catalysts, deadlines, and risk indicators to monitor.",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Final Assembled Brief (Rendered to PDF & Email)
+# ---------------------------------------------------------------------------
+
+
+class EnrichedBriefStory(BaseModel):
+    """Verified factual story enriched with source citation links for rendering."""
+
+    cluster_id: str
+    domain_id: str
+    neutral_headline: str
+    key_facts: list[str]
+    strategic_implication: str
+    impact: Literal["HIGH", "MEDIUM", "MONITOR"]
+    verification_status: Literal["CORROBORATED", "SINGLE_SOURCE"]
+    sources: list[SourceCitation]
+
+
+class DomainBriefSection(BaseModel):
+    """A single strategic domain section in the final executive PDF."""
+
+    domain_id: str
+    domain_name: str
+    short_label: str
+    bottom_line: str
+    stories: list[EnrichedBriefStory]
+
+
+class BriefMetadata(BaseModel):
+    """Run telemetry and editorial provenance metadata."""
+
+    brief_date: str
+    generated_at_utc: str
+    total_articles_ingested: int
+    total_clusters_analyzed: int
+    total_stories_published: int
+    corroborated_story_count: int
+    sources_used: list[str]
+    models_used: list[str]
+    mode: str = "live"
+
+
+class DailyBrief(BaseModel):
+    """Complete, validated daily strategic brief ready for PDF and email output."""
+
+    title: str
+    subtitle: str
+    audience_role: str
+    metadata: BriefMetadata
+    executive_snapshot: list[str]
+    cross_domain_connections: list[CrossDomainConnection]
+    domain_sections: list[DomainBriefSection]
+    watchlist: list[WatchlistItem]

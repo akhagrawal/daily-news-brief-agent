@@ -1,0 +1,130 @@
+"""Abstract news source interface and multi-provider ingestion orchestrator."""
+
+from __future__ import annotations
+
+import logging
+from typing import Protocol
+
+from news_brief.config import BriefConfig, DomainConfig
+from news_brief.models import RawArticle
+
+logger = logging.getLogger(__name__)
+
+
+class SourceFetchError(RuntimeError):
+    """Raised when a news provider fails (e.g., auth error, rate limit, timeout)."""
+
+
+class NewsSource(Protocol):
+    """Pluggable interface for any news ingestion provider."""
+
+    name: str
+
+    def fetch_domain(
+        self,
+        domain: DomainConfig,
+        *,
+        lookback_hours: int,
+        max_articles: int,
+    ) -> list[RawArticle]:
+        """Fetch raw articles for a single strategic domain."""
+        ...
+
+
+def ingest_articles(
+    config: BriefConfig,
+    *,
+    newsapi_key: str | None = None,
+    demo: bool = False,
+) -> tuple[list[RawArticle], list[str]]:
+    """Fetch articles across all configured domains using the selected source mode.
+
+    Returns:
+        Tuple of (articles, list of provider names actually used).
+    """
+    from news_brief.sources.demo import DemoNewsSource
+    from news_brief.sources.newsapi import NewsAPISource
+    from news_brief.sources.rss import RSSNewsSource
+
+    if demo:
+        demo_source = DemoNewsSource()
+        articles: list[RawArticle] = []
+        for domain in config.domains:
+            articles.extend(
+                demo_source.fetch_domain(
+                    domain,
+                    lookback_hours=config.brief.lookback_hours,
+                    max_articles=config.brief.max_articles_per_domain,
+                )
+            )
+        return articles, [demo_source.name]
+
+    mode = config.sources.mode
+    rss_source = RSSNewsSource()
+    newsapi_source: NewsAPISource | None = None
+
+    if newsapi_key and mode in ("newsapi_with_rss_fallback", "newsapi_and_rss", "newsapi_only"):
+        newsapi_source = NewsAPISource(
+            api_key=newsapi_key,
+            language=config.sources.language,
+            exclude_domains=config.sources.exclude_domains,
+        )
+    elif mode == "newsapi_only" and not newsapi_key:
+        raise SourceFetchError(
+            "sources.mode is set to 'newsapi_only' but NEWSAPI_KEY is not configured."
+        )
+    elif not newsapi_key and mode in ("newsapi_with_rss_fallback", "newsapi_and_rss"):
+        logger.warning("NEWSAPI_KEY not set; automatically falling back to curated RSS feeds.")
+
+    all_articles: list[RawArticle] = []
+    providers_used: set[str] = set()
+
+    for domain in config.domains:
+        domain_articles: list[RawArticle] = []
+
+        if newsapi_source is not None:
+            try:
+                fetched = newsapi_source.fetch_domain(
+                    domain,
+                    lookback_hours=config.brief.lookback_hours,
+                    max_articles=config.brief.max_articles_per_domain,
+                )
+                if fetched:
+                    domain_articles.extend(fetched)
+                    providers_used.add(newsapi_source.name)
+            except SourceFetchError as exc:
+                logger.warning(
+                    "NewsAPI fetch failed for domain '%s' (%s); checking RSS fallback.",
+                    domain.id,
+                    exc,
+                )
+                if mode == "newsapi_only":
+                    raise
+
+        need_rss = (
+            mode == "rss_only"
+            or mode == "newsapi_and_rss"
+            or (mode == "newsapi_with_rss_fallback" and len(domain_articles) < 3)
+        )
+
+        if need_rss:
+            try:
+                rss_fetched = rss_source.fetch_domain(
+                    domain,
+                    lookback_hours=config.brief.lookback_hours,
+                    max_articles=config.brief.max_articles_per_domain,
+                )
+                if rss_fetched:
+                    domain_articles.extend(rss_fetched)
+                    providers_used.add(rss_source.name)
+            except SourceFetchError as exc:
+                logger.warning("RSS fetch failed for domain '%s': %s", domain.id, exc)
+
+        logger.info(
+            "Domain '%s': collected %d raw articles",
+            domain.id,
+            len(domain_articles),
+        )
+        all_articles.extend(domain_articles)
+
+    return all_articles, sorted(providers_used)

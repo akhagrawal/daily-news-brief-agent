@@ -1,0 +1,308 @@
+"""Two-pass Google Gemini agent with Pydantic structured outputs and URL provenance preservation."""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from datetime import datetime, timezone
+from typing import TypeVar
+
+from google import genai
+from google.genai import types
+from pydantic import BaseModel
+
+from news_brief.agent.prompts import (
+    PASS1_SYSTEM_PROMPT,
+    PASS2_SYSTEM_PROMPT,
+    build_pass1_user_prompt,
+    build_pass2_user_prompt,
+)
+from news_brief.config import BriefConfig
+from news_brief.models import (
+    BriefMetadata,
+    DailyBrief,
+    DomainBriefSection,
+    EnrichedBriefStory,
+    Pass1ExtractionOutput,
+    Pass2SynthesisOutput,
+    SourceCitation,
+    StoryCluster,
+)
+
+logger = logging.getLogger(__name__)
+
+T = TypeVar("T", bound=BaseModel)
+
+_IMPACT_ORDER = {"HIGH": 0, "MEDIUM": 1, "MONITOR": 2}
+
+
+def _serialize_clusters(clusters: list[StoryCluster]) -> str:
+    payload = []
+    for c in clusters:
+        payload.append(
+            {
+                "cluster_id": c.cluster_id,
+                "domain_id": c.domain_id,
+                "domain_name": c.domain_name,
+                "source_count": len(c.source_names),
+                "sources": c.source_names,
+                "articles": [
+                    {
+                        "source": a.source_name,
+                        "published_at": a.published_at.isoformat() if a.published_at else None,
+                        "text": a.combined_text[:1800],
+                    }
+                    for a in c.articles[:4]
+                ],
+            }
+        )
+    return json.dumps(payload, indent=2)
+
+
+def assemble_daily_brief(
+    *,
+    config: BriefConfig,
+    clusters: list[StoryCluster],
+    pass1: Pass1ExtractionOutput,
+    pass2: Pass2SynthesisOutput,
+    total_articles_ingested: int,
+    sources_used: list[str],
+    models_used: list[str],
+    mode: str,
+    brief_date: str | None = None,
+) -> DailyBrief:
+    """Combine Pass 1 facts, Pass 2 strategic synthesis, and verified source URLs into a DailyBrief."""
+    cluster_map = {c.cluster_id: c for c in clusters}
+    takeaway_map = {t.domain_id: t.bottom_line for t in pass2.domain_takeaways}
+
+    stories_by_domain: dict[str, list[EnrichedBriefStory]] = {}
+    corroborated_count = 0
+
+    for item in pass1.stories:
+        cluster = cluster_map.get(item.cluster_id)
+        if cluster is None:
+            logger.warning("Skipping extracted story with unknown cluster_id=%s", item.cluster_id)
+            continue
+
+        # Deterministically enforce source citations & corroboration from actual ingested clusters
+        seen_urls: set[str] = set()
+        citations: list[SourceCitation] = []
+        for art in cluster.articles:
+            if art.url in seen_urls:
+                continue
+            seen_urls.add(art.url)
+            citations.append(
+                SourceCitation(
+                    name=art.source_name,
+                    url=art.url,
+                    published_at=art.published_at.isoformat() if art.published_at else None,
+                )
+            )
+
+        verified_status = "CORROBORATED" if cluster.is_corroborated else "SINGLE_SOURCE"
+        if verified_status == "CORROBORATED":
+            corroborated_count += 1
+
+        enriched = EnrichedBriefStory(
+            cluster_id=item.cluster_id,
+            domain_id=cluster.domain_id,
+            neutral_headline=item.neutral_headline,
+            key_facts=item.key_facts,
+            strategic_implication=item.strategic_implication,
+            impact=item.impact,
+            verification_status=verified_status,
+            sources=citations,
+        )
+        stories_by_domain.setdefault(cluster.domain_id, []).append(enriched)
+
+    domain_sections: list[DomainBriefSection] = []
+    published_count = 0
+
+    for domain_cfg in config.domains:
+        domain_stories = stories_by_domain.get(domain_cfg.id, [])
+        if not domain_stories:
+            continue
+        domain_stories.sort(key=lambda s: (_IMPACT_ORDER.get(s.impact, 3), s.neutral_headline))
+        capped = domain_stories[: config.brief.max_stories_per_domain_in_brief]
+        published_count += len(capped)
+
+        domain_sections.append(
+            DomainBriefSection(
+                domain_id=domain_cfg.id,
+                domain_name=domain_cfg.name,
+                short_label=domain_cfg.short_label,
+                bottom_line=takeaway_map.get(
+                    domain_cfg.id,
+                    capped[0].strategic_implication,
+                ),
+                stories=capped,
+            )
+        )
+
+    now_utc = datetime.now(timezone.utc)
+    resolved_date = brief_date or now_utc.strftime("%Y-%m-%d")
+
+    metadata = BriefMetadata(
+        brief_date=resolved_date,
+        generated_at_utc=now_utc.strftime("%Y-%m-%d %H:%M UTC"),
+        total_articles_ingested=total_articles_ingested,
+        total_clusters_analyzed=len(clusters),
+        total_stories_published=published_count,
+        corroborated_story_count=corroborated_count,
+        sources_used=sources_used,
+        models_used=models_used,
+        mode=mode,
+    )
+
+    return DailyBrief(
+        title=config.brief.title,
+        subtitle=config.brief.subtitle,
+        audience_role=config.brief.audience_role,
+        metadata=metadata,
+        executive_snapshot=pass2.executive_snapshot,
+        cross_domain_connections=pass2.cross_domain_connections[
+            : config.brief.max_cross_domain_connections
+        ],
+        domain_sections=domain_sections,
+        watchlist=pass2.watchlist,
+    )
+
+
+class GeminiBriefAnalyzer:
+    """Two-pass Google Gemini analyzer: Pass 1 de-bias/facts -> Pass 2 cross-story strategy."""
+
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        fact_model: str = "gemini-2.5-flash",
+        synthesis_model: str = "gemini-2.5-flash",
+        temperature: float = 0.1,
+        max_retries: int = 4,
+        client: genai.Client | None = None,
+    ) -> None:
+        self.fact_model = fact_model
+        self.synthesis_model = synthesis_model
+        self.temperature = temperature
+        self.max_retries = max_retries
+        self._client = client or genai.Client(api_key=api_key)
+
+    def _call_structured(
+        self,
+        *,
+        model: str,
+        system_instruction: str,
+        user_prompt: str,
+        schema: type[T],
+    ) -> T:
+        last_error: Exception | None = None
+        for attempt in range(1, self.max_retries + 1):
+            try:
+                response = self._client.models.generate_content(
+                    model=model,
+                    contents=user_prompt,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_instruction,
+                        temperature=self.temperature,
+                        response_mime_type="application/json",
+                        response_schema=schema,
+                    ),
+                )
+                if getattr(response, "parsed", None) is not None and isinstance(
+                    response.parsed, schema
+                ):
+                    return response.parsed
+                raw_text = response.text or ""
+                return schema.model_validate_json(raw_text)
+            except Exception as exc:
+                last_error = exc
+                err_str = str(exc)
+                is_rate_limit = "429" in err_str or "RESOURCE_EXHAUSTED" in err_str
+                # Free-tier RPM windows reset within ~15-60s; wait longer on 429s
+                wait_sec = min(15 * attempt, 60) if is_rate_limit else min(2**attempt, 10)
+                logger.warning(
+                    "Gemini call (%s) attempt %d/%d failed: %s. Retrying in %ds...",
+                    model,
+                    attempt,
+                    self.max_retries,
+                    exc,
+                    wait_sec,
+                )
+                if attempt < self.max_retries:
+                    time.sleep(wait_sec)
+
+        raise RuntimeError(
+            f"Gemini structured call failed after {self.max_retries} attempts: {last_error}"
+        ) from last_error
+
+    def analyze(
+        self,
+        *,
+        config: BriefConfig,
+        clusters: list[StoryCluster],
+        total_articles_ingested: int,
+        sources_used: list[str],
+        mode: str = "live",
+        brief_date: str | None = None,
+    ) -> DailyBrief:
+        if not clusters:
+            raise ValueError("Cannot generate a brief with zero story clusters.")
+
+        # Pass 1: Fact extraction & editorial neutralization
+        logger.info(
+            "Pass 1 (%s): Extracting neutral facts from %d story clusters...",
+            self.fact_model,
+            len(clusters),
+        )
+        pass1_prompt = build_pass1_user_prompt(
+            clusters_json=_serialize_clusters(clusters),
+            audience_role=config.brief.audience_role,
+            audience_focus=config.brief.audience_focus,
+            max_per_domain=config.brief.max_stories_per_domain_in_brief,
+        )
+        pass1 = self._call_structured(
+            model=self.fact_model,
+            system_instruction=PASS1_SYSTEM_PROMPT,
+            user_prompt=pass1_prompt,
+            schema=Pass1ExtractionOutput,
+        )
+
+        # Pass 2: Cross-article strategic synthesis
+        logger.info(
+            "Pass 2 (%s): Synthesizing cross-domain strategic connections across %d stories...",
+            self.synthesis_model,
+            len(pass1.stories),
+        )
+        active_domain_ids = {s.domain_id for s in pass1.stories}
+        domains_payload = [
+            {"domain_id": d.id, "domain_name": d.name}
+            for d in config.domains
+            if d.id in active_domain_ids
+        ]
+        pass2_prompt = build_pass2_user_prompt(
+            extracted_stories_json=pass1.model_dump_json(indent=2),
+            domains_json=json.dumps(domains_payload, indent=2),
+            audience_role=config.brief.audience_role,
+            audience_focus=config.brief.audience_focus,
+            max_connections=config.brief.max_cross_domain_connections,
+        )
+        pass2 = self._call_structured(
+            model=self.synthesis_model,
+            system_instruction=PASS2_SYSTEM_PROMPT,
+            user_prompt=pass2_prompt,
+            schema=Pass2SynthesisOutput,
+        )
+
+        models_used = list(dict.fromkeys([self.fact_model, self.synthesis_model]))
+        return assemble_daily_brief(
+            config=config,
+            clusters=clusters,
+            pass1=pass1,
+            pass2=pass2,
+            total_articles_ingested=total_articles_ingested,
+            sources_used=sources_used,
+            models_used=models_used,
+            mode=mode,
+            brief_date=brief_date,
+        )

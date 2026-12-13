@@ -15,16 +15,24 @@ on:
           - "false"
           - "true"
       send_email:
-        description: "Send brief PDF via SMTP email"
+        description: "Send brief email with web link and backup PDF"
         required: false
         default: "true"
         type: choice
         options:
           - "true"
           - "false"
+      run_llm_eval:
+        description: "Run Gemini-as-a-Judge quality audit and post feedback in Job Summary"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   generate-and-send-brief:
@@ -34,6 +42,17 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Restore existing GitHub Pages archive (if present)
+        run: |
+          mkdir -p site
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            git fetch origin gh-pages --depth=1
+            git archive origin/gh-pages | tar -x -C site
+            echo "Restored existing archive from gh-pages."
+          else
+            echo "No existing gh-pages branch yet; starting fresh archive."
+          fi
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -59,7 +78,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e .
 
-      - name: Generate and email Daily Strategic Brief
+      - name: Generate brief, web edition, and email
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           NEWSAPI_KEY: ${{ secrets.NEWSAPI_KEY }}
@@ -70,8 +89,9 @@ jobs:
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           EMAIL_FROM: ${{ secrets.EMAIL_FROM || secrets.SMTP_USER }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
         run: |
-          ARGS="--output-dir output"
+          ARGS="--output-dir output --site-dir site --site-url $SITE_URL"
           if [ "${{ github.event.inputs.demo }}" = "true" ]; then
             ARGS="$ARGS --demo"
             if [ -n "$GEMINI_API_KEY" ]; then
@@ -81,7 +101,21 @@ jobs:
           if [ "${{ github.event.inputs.send_email }}" = "false" ]; then
             ARGS="$ARGS --no-email"
           fi
+          if [ "${{ github.event.inputs.run_llm_eval }}" = "true" ]; then
+            ARGS="$ARGS --eval-llm"
+          fi
           news-brief $ARGS
+
+      - name: Publish web edition & archive to GitHub Pages (gh-pages branch)
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cd site
+          git init -b gh-pages
+          git add -A
+          git commit -m "Publish daily strategic brief ($(date -u +%Y-%m-%d))"
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git push --force origin gh-pages
 
       - name: Archive generated brief PDF as workflow artifact
         uses: actions/upload-artifact@v4

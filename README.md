@@ -1,6 +1,6 @@
 # Daily Strategic News Brief Agent
 
-A **\$0/month**, automated AI agent powered by **Google Gemini (`gemini-2.5-flash` free tier)** that pulls real-time global news from curated **RSS feeds** (no NewsAPI key required), strips subjective opinion and filler, connects the dots across 6 domains for a technology company strategist, renders an executive **PDF**, and emails it every morning via **Gmail SMTP + GitHub Actions**.
+A **\$0/month**, automated AI agent powered by **Google Gemini (`gemini-4-hydrogen` free tier)** that pulls real-time global news from curated **RSS feeds** (no NewsAPI key required), strips subjective opinion and filler, connects the dots across 6 domains for a technology company strategist, renders an executive **PDF**, and emails it every morning via **Gmail SMTP + GitHub Actions**.
 
 ## How It Works
 

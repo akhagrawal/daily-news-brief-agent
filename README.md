@@ -45,18 +45,17 @@ news-brief --no-email
 news-brief
 ```
 
-### Step 4: Automate Daily Emails on GitHub Actions (\$0/Month)
-1. Push this folder to a **private** GitHub repository.
+### Step 4: Automate Daily Web Page + Emails on GitHub Actions (\$0/Month)
+1. Push this folder to a **Public** GitHub repository (GitHub's free plan requires a public repo for GitHub Pages; all API keys and email addresses stay encrypted in GitHub Secrets and are never exposed in the repo or web page, and the page includes `noindex, nofollow` to hide it from search engines).
 2. In your repo, go to **Settings → Secrets and variables → Actions → New repository secret** and add:
    - `GEMINI_API_KEY`: Your free Google AI Studio key
-   - `SMTP_HOST`: `smtp.gmail.com`
-   - `SMTP_PORT`: `587`
    - `SMTP_USER`: Your Gmail address (e.g., `you@gmail.com`)
    - `SMTP_PASSWORD`: Your 16-character Gmail App Password
-   - `EMAIL_FROM`: Your Gmail address
    - `EMAIL_TO`: Recipient email address(es), comma-separated
-3. Open **Actions → Daily Strategic News Brief → Run workflow** to trigger your first live email right away.
-4. To change the daily delivery time, edit the `cron` line in `.github/workflows/daily_brief.yml` (default: `0 11 * * *` = 6:00 AM EST / 7:00 AM EDT).
+3. Open **Actions → Daily Strategic News Brief → Run workflow** to trigger your first run. This automatically creates the `gh-pages` branch with your web edition and daily archive.
+4. Enable GitHub Pages (one-time setup): Go to **Settings → Pages** → under **Build and deployment**, set **Source** to **Deploy from a branch**, select **`gh-pages`** and **`/ (root)`**, and click **Save**.
+5. Within ~30 seconds, your daily brief web app is live anywhere at `https://<your-username>.github.io/<your-repo-name>/` — and every morning email includes a **"Read Today's Brief Online →"** button plus the PDF attached as backup!
+6. To change the daily delivery time, edit the `cron` line in `.github/workflows/daily_brief.yml` (default: `0 11 * * *` = 6:00 AM EST / 7:00 AM EDT).
 
 ## Customizing Your Brief
 Edit `config/brief_config.yaml` to:

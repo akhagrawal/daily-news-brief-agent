@@ -103,6 +103,9 @@ class RuntimeEnv(BaseSettings):
     email_from: str | None = None
     email_to: str | None = None
 
+    # Optional public web URL (e.g., https://<user>.github.io/daily-news-brief-agent/)
+    site_url: str | None = None
+
     @field_validator("smtp_host", mode="before")
     @classmethod
     def _default_smtp_host(cls, value: object) -> object:

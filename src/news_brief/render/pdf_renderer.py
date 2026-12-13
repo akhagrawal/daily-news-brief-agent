@@ -34,19 +34,32 @@ class BriefRenderer:
         HTML(string=html_content).write_pdf(str(target))
         return target
 
-    def render_email_html(self, brief: DailyBrief, pdf_filename: str) -> str:
-        """Render a concise executive HTML email summary referencing the attached PDF."""
+    def render_email_html(
+        self,
+        brief: DailyBrief,
+        pdf_filename: str,
+        *,
+        web_url: str | None = None,
+    ) -> str:
+        """Render a concise executive HTML email summary with web link and PDF reference."""
         template = self._env.get_template("email.html")
-        return template.render(brief=brief, pdf_filename=pdf_filename)
+        return template.render(brief=brief, pdf_filename=pdf_filename, web_url=web_url)
 
-    def render_email_plain(self, brief: DailyBrief, pdf_filename: str) -> str:
+    def render_email_plain(
+        self,
+        brief: DailyBrief,
+        pdf_filename: str,
+        *,
+        web_url: str | None = None,
+    ) -> str:
         """Render a plain-text fallback email body."""
         lines = [
             f"{brief.title} — {brief.metadata.brief_date}",
             "=" * 64,
-            "",
-            "EXECUTIVE SNAPSHOT (BLUF):",
         ]
+        if web_url:
+            lines.extend(["", f"Read Today's Brief Online: {web_url}"])
+        lines.extend(["", "EXECUTIVE SNAPSHOT (BLUF):"])
         for bullet in brief.executive_snapshot:
             lines.append(f"  * {bullet}")
 
@@ -58,8 +71,7 @@ class BriefRenderer:
         lines.extend(
             [
                 "",
-                f"Full brief with neutral facts, clickable source citations, and forward "
-                f"watchlist is attached as: {pdf_filename}",
+                f"A formatted PDF copy is also attached as backup: {pdf_filename}",
             ]
         )
         return "\n".join(lines)

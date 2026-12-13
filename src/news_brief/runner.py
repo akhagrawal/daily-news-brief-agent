@@ -17,6 +17,7 @@ from news_brief.models import DailyBrief
 from news_brief.pipeline.dedup import cluster_articles
 from news_brief.pipeline.fetcher import enrich_clusters_with_full_text
 from news_brief.render.pdf_renderer import BriefRenderer
+from news_brief.render.site_generator import SiteBuildResult, SiteGenerator
 from news_brief.sources.base import ingest_articles
 
 logger = logging.getLogger(__name__)
@@ -31,6 +32,7 @@ class BriefRunResult:
     json_path: Path
     eval_path: Path
     eval_report: BriefEvalReport
+    site_result: SiteBuildResult | None
     email_sent: bool
 
 
@@ -39,6 +41,8 @@ def run_daily_brief(
     config_path: Path | str | None = None,
     env_file: Path | str | None = None,
     output_dir: Path | str = "output",
+    site_dir: Path | str | None = "site",
+    site_url: str | None = None,
     demo: bool = False,
     use_gemini_in_demo: bool = False,
     send_email: bool = True,
@@ -46,7 +50,7 @@ def run_daily_brief(
     run_llm_eval: bool | None = None,
     brief_date: str | None = None,
 ) -> BriefRunResult:
-    """Execute the full agent pipeline: ingest -> cluster -> enrich -> Gemini 2-pass -> PDF -> eval -> SMTP."""
+    """Execute the full agent pipeline: ingest -> cluster -> enrich -> Gemini 2-pass -> PDF + Web -> eval -> SMTP."""
     config: BriefConfig = load_brief_config(config_path)
     env: RuntimeEnv = load_runtime_env(env_file)
 
@@ -132,16 +136,26 @@ def run_daily_brief(
             brief_date=resolved_date,
         )
 
-    # 4. Render structured JSON archive + publication-grade PDF
+    # 4. Render structured JSON archive, executive PDF, and responsive static web edition
     pdf_filename = f"Executive_Daily_Brief_{resolved_date}.pdf"
     pdf_path = out_dir / pdf_filename
     json_path = out_dir / f"Executive_Daily_Brief_{resolved_date}.json"
 
-    logger.info("Stage 4/6: Rendering executive PDF to %s...", pdf_path)
+    logger.info("Stage 4/6: Rendering executive PDF and web edition...")
     json_path.write_text(brief.model_dump_json(indent=2), encoding="utf-8")
 
     renderer = BriefRenderer()
     renderer.render_pdf(brief, pdf_path)
+
+    site_result: SiteBuildResult | None = None
+    if site_dir is not None:
+        site_gen = SiteGenerator()
+        site_result = site_gen.build_site(brief, site_dir=site_dir, pdf_path=pdf_path)
+        logger.info(
+            "Built responsive web site at %s (%d archived day(s)).",
+            site_result.index_html,
+            site_result.total_archived_days,
+        )
 
     # 5. Automated quality evaluation (deterministic scorecard + optional LLM-as-a-Judge)
     do_llm_eval = config.brief.run_llm_eval if run_llm_eval is None else run_llm_eval
@@ -169,6 +183,7 @@ def run_daily_brief(
             logger.debug("Could not write GITHUB_STEP_SUMMARY: %s", exc)
 
     # 6. Send email via SMTP (unless --no-email is specified)
+    resolved_web_url = (site_url or env.site_url or "").strip() or None
     email_sent = False
     if send_email:
         if not env.has_smtp_credentials:
@@ -177,15 +192,23 @@ def run_daily_brief(
                 "Set SMTP_HOST, SMTP_USER, SMTP_PASSWORD, and EMAIL_TO in .env, or pass --no-email."
             )
         logger.info(
-            "Stage 6/6: Delivering PDF via SMTP (%s:%d) to %d recipient(s)...",
+            "Stage 6/6: Delivering brief via SMTP (%s:%d) to %d recipient(s)...",
             env.smtp_host,
             env.smtp_port,
             len(env.recipients),
         )
         sender_addr = env.email_from or env.smtp_user or ""
         subject = f"{brief.title} — {resolved_date}"
-        plain_body = renderer.render_email_plain(brief, pdf_filename=pdf_filename)
-        html_body = renderer.render_email_html(brief, pdf_filename=pdf_filename)
+        plain_body = renderer.render_email_plain(
+            brief,
+            pdf_filename=pdf_filename,
+            web_url=resolved_web_url,
+        )
+        html_body = renderer.render_email_html(
+            brief,
+            pdf_filename=pdf_filename,
+            web_url=resolved_web_url,
+        )
 
         mailer = SMTPEmailSender(
             host=env.smtp_host,
@@ -212,5 +235,6 @@ def run_daily_brief(
         json_path=json_path,
         eval_path=eval_path,
         eval_report=eval_report,
+        site_result=site_result,
         email_sent=email_sent,
     )

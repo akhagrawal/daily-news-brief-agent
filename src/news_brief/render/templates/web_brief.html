@@ -1,0 +1,1329 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="paper" data-size="md">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="description" content="{{ brief.subtitle }} — {{ brief.metadata.brief_date }}" />
+  <title>{{ brief.title }} · {{ brief.metadata.brief_date }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400&display=swap"
+    rel="stylesheet"
+  />
+  <style>
+    /* =====================================================================
+       Design System — Calm, Focus-First Editorial Intelligence Reader
+       Themes: Paper (default) · Sepia · Night
+       ===================================================================== */
+    :root,
+    html[data-theme="paper"] {
+      --bg: hsl(40, 30%, 97%);
+      --surface: hsl(0, 0%, 100%);
+      --surface-subtle: hsl(38, 24%, 94%);
+      --surface-callout: hsl(214, 30%, 96%);
+      --border: hsl(36, 18%, 86%);
+      --border-strong: hsl(216, 25%, 24%);
+      --ink: hsl(220, 26%, 12%);
+      --ink-body: hsl(220, 16%, 22%);
+      --ink-muted: hsl(218, 12%, 44%);
+      --accent: hsl(215, 55%, 24%);
+      --accent-warm: hsl(30, 74%, 38%);
+      --accent-link: hsl(216, 62%, 34%);
+      --high-bg: hsl(0, 72%, 95%);
+      --high-ink: hsl(0, 62%, 34%);
+      --med-bg: hsl(208, 68%, 94%);
+      --med-ink: hsl(208, 68%, 28%);
+      --mon-bg: hsl(215, 16%, 93%);
+      --mon-ink: hsl(215, 14%, 38%);
+      --corr-bg: hsl(146, 48%, 93%);
+      --corr-ink: hsl(150, 56%, 24%);
+      --horizon-bg: hsl(38, 86%, 92%);
+      --horizon-ink: hsl(28, 72%, 28%);
+      --nav-bg: hsla(40, 30%, 97%, 0.88);
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.06);
+    }
+
+    html[data-theme="sepia"] {
+      --bg: hsl(37, 36%, 92%);
+      --surface: hsl(39, 44%, 96%);
+      --surface-subtle: hsl(36, 30%, 88%);
+      --surface-callout: hsl(36, 36%, 90%);
+      --border: hsl(35, 22%, 80%);
+      --border-strong: hsl(28, 30%, 28%);
+      --ink: hsl(28, 30%, 14%);
+      --ink-body: hsl(28, 22%, 22%);
+      --ink-muted: hsl(28, 14%, 44%);
+      --accent: hsl(28, 52%, 26%);
+      --accent-warm: hsl(24, 72%, 36%);
+      --accent-link: hsl(212, 54%, 32%);
+      --high-bg: hsl(6, 62%, 90%);
+      --high-ink: hsl(4, 62%, 32%);
+      --med-bg: hsl(205, 42%, 89%);
+      --med-ink: hsl(208, 58%, 26%);
+      --mon-bg: hsl(35, 22%, 86%);
+      --mon-ink: hsl(28, 16%, 36%);
+      --corr-bg: hsl(136, 32%, 88%);
+      --corr-ink: hsl(145, 50%, 22%);
+      --horizon-bg: hsl(38, 72%, 86%);
+      --horizon-ink: hsl(26, 70%, 26%);
+      --nav-bg: hsla(37, 36%, 92%, 0.9);
+      --shadow-sm: 0 1px 2px rgba(44, 34, 22, 0.05);
+      --shadow-md: 0 8px 24px rgba(44, 34, 22, 0.07);
+    }
+
+    html[data-theme="night"] {
+      --bg: hsl(218, 18%, 10%);
+      --surface: hsl(218, 16%, 14%);
+      --surface-subtle: hsl(218, 15%, 18%);
+      --surface-callout: hsl(217, 22%, 17%);
+      --border: hsl(218, 14%, 24%);
+      --border-strong: hsl(38, 42%, 62%);
+      --ink: hsl(40, 18%, 92%);
+      --ink-body: hsl(216, 14%, 81%);
+      --ink-muted: hsl(216, 10%, 58%);
+      --accent: hsl(38, 60%, 62%);
+      --accent-warm: hsl(36, 72%, 62%);
+      --accent-link: hsl(206, 78%, 70%);
+      --high-bg: hsla(0, 62%, 44%, 0.22);
+      --high-ink: hsl(0, 82%, 78%);
+      --med-bg: hsla(206, 70%, 44%, 0.22);
+      --med-ink: hsl(205, 86%, 76%);
+      --mon-bg: hsla(216, 18%, 42%, 0.24);
+      --mon-ink: hsl(216, 18%, 72%);
+      --corr-bg: hsla(148, 52%, 38%, 0.22);
+      --corr-ink: hsl(148, 68%, 72%);
+      --horizon-bg: hsla(36, 72%, 46%, 0.22);
+      --horizon-ink: hsl(38, 86%, 74%);
+      --nav-bg: hsla(218, 18%, 10%, 0.88);
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+      --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.35);
+    }
+
+    html[data-size="sm"] { --prose-size: 15.25px; --prose-leading: 1.68; }
+    html[data-size="md"] { --prose-size: 16.75px; --prose-leading: 1.74; }
+    html[data-size="lg"] { --prose-size: 18.5px;  --prose-leading: 1.78; }
+
+    * { box-sizing: border-box; }
+
+    html {
+      scroll-behavior: smooth;
+      scroll-padding-top: 76px;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg);
+      color: var(--ink-body);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 15px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    /* --- Reading Progress Bar --- */
+    .progress-track {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 2.5px;
+      background: transparent;
+      z-index: 100;
+      pointer-events: none;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background-color: var(--accent-warm);
+      transition: width 0.08s linear;
+    }
+
+    /* --- Sticky Top Utility Bar --- */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: var(--nav-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .topbar-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 10px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      font-family: "Newsreader", Georgia, serif;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.01em;
+      color: var(--ink);
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .archive-select {
+      appearance: none;
+      background-color: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 28px 5px 10px;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      background-image: linear-gradient(45deg, transparent 50%, var(--ink-muted) 50%),
+                        linear-gradient(135deg, var(--ink-muted) 50%, transparent 50%);
+      background-position: calc(100% - 14px) 50%, calc(100% - 9px) 50%;
+      background-size: 5px 5px, 5px 5px;
+      background-repeat: no-repeat;
+      transition: border-color 0.15s ease;
+    }
+
+    .archive-select:hover,
+    .archive-select:focus-visible {
+      border-color: var(--accent);
+      outline: none;
+    }
+
+    .controls-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .segmented {
+      display: inline-flex;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .seg-btn {
+      background: transparent;
+      border: none;
+      color: var(--ink-muted);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 5px;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .seg-btn:hover {
+      color: var(--ink);
+    }
+
+    .seg-btn[aria-pressed="true"] {
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .pdf-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 5px 10px;
+      text-decoration: none;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .pdf-link:hover {
+      border-color: var(--accent);
+      background: var(--surface-subtle);
+    }
+
+    /* --- Page Shell: Calm Sticky TOC + Focused Reading Column --- */
+    .shell {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 34px 20px 80px 20px;
+      display: grid;
+      grid-template-columns: 224px minmax(0, 720px);
+      gap: 52px;
+      align-items: start;
+      justify-content: center;
+    }
+
+    /* --- Left Navigation Rail --- */
+    .toc-rail {
+      position: sticky;
+      top: 76px;
+      padding-top: 6px;
+    }
+
+    .toc-heading {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+      margin: 0 0 10px 0;
+    }
+
+    .toc-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      border-left: 1px solid var(--border);
+    }
+
+    .toc-list li {
+      margin: 0;
+    }
+
+    .toc-link {
+      display: block;
+      padding: 5.5px 0 5.5px 13px;
+      margin-left: -1px;
+      border-left: 2px solid transparent;
+      font-size: 12.75px;
+      line-height: 1.35;
+      color: var(--ink-muted);
+      text-decoration: none;
+      transition: color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .toc-link:hover {
+      color: var(--ink);
+    }
+
+    .toc-link.is-active {
+      color: var(--ink);
+      font-weight: 600;
+      border-left-color: var(--accent-warm);
+    }
+
+    .toc-sub {
+      padding-left: 22px;
+      font-size: 12px;
+    }
+
+    .read-tracker {
+      margin-top: 22px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    .read-tracker strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .read-bar {
+      height: 4px;
+      background: var(--surface-subtle);
+      border-radius: 99px;
+      margin-top: 7px;
+      overflow: hidden;
+    }
+
+    .read-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent-warm);
+      border-radius: 99px;
+      transition: width 0.25s ease;
+    }
+
+    /* --- Mobile Jump Strip (hidden on desktop) --- */
+    .mobile-jump {
+      display: none;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      gap: 6px;
+      padding: 10px 20px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+
+    .mobile-jump a {
+      flex: 0 0 auto;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-muted);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 12px;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .mobile-jump a:hover {
+      color: var(--ink);
+      border-color: var(--accent);
+    }
+
+    /* --- Main Editorial Article Column --- */
+    .reader {
+      min-width: 0;
+    }
+
+    .masthead {
+      padding-bottom: 24px;
+      margin-bottom: 30px;
+      border-bottom: 2px solid var(--border-strong);
+    }
+
+    .masthead-date {
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent-warm);
+      margin: 0 0 8px 0;
+    }
+
+    .masthead h1 {
+      font-family: "Newsreader", Georgia, serif;
+      font-size: clamp(28px, 4.2vw, 38px);
+      font-weight: 700;
+      line-height: 1.15;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+      margin: 0 0 10px 0;
+    }
+
+    .masthead-sub {
+      font-size: 16px;
+      color: var(--ink-muted);
+      margin: 0 0 18px 0;
+      line-height: 1.5;
+    }
+
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 20px;
+      font-size: 12.5px;
+      color: var(--ink-muted);
+    }
+
+    .meta-row span strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    /* --- Section Dividers --- */
+    .brief-section {
+      margin-bottom: 44px;
+    }
+
+    .section-eyebrow {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.11em;
+      text-transform: uppercase;
+      color: var(--accent-warm);
+      margin: 0 0 4px 0;
+    }
+
+    .section-heading {
+      font-family: "Newsreader", Georgia, serif;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      color: var(--ink);
+      margin: 0 0 18px 0;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    /* --- Section 1: Executive Snapshot --- */
+    .snapshot-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 22px 26px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .snapshot-list {
+      margin: 0;
+      padding: 0 0 0 18px;
+    }
+
+    .snapshot-list li {
+      font-size: var(--prose-size);
+      line-height: 1.65;
+      color: var(--ink);
+      margin-bottom: 12px;
+      padding-left: 4px;
+    }
+
+    .snapshot-list li:last-child {
+      margin-bottom: 0;
+    }
+
+    .snapshot-list li::marker {
+      color: var(--accent-warm);
+    }
+
+    /* --- Section 2: Connecting the Dots --- */
+    .connection-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 22px 24px;
+      margin-bottom: 16px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .connection-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+
+    .connection-title {
+      font-family: "Newsreader", Georgia, serif;
+      font-size: 19.5px;
+      font-weight: 600;
+      line-height: 1.28;
+      letter-spacing: -0.01em;
+      color: var(--ink);
+      margin: 0;
+    }
+
+    .horizon-tag {
+      flex: 0 0 auto;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      background: var(--horizon-bg);
+      color: var(--horizon-ink);
+      padding: 4px 8px;
+      border-radius: 5px;
+    }
+
+    .domain-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 13px;
+    }
+
+    .domain-tag {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--ink-muted);
+      background: var(--surface-subtle);
+      padding: 2.5px 8px;
+      border-radius: 5px;
+    }
+
+    .connection-prose {
+      font-size: var(--prose-size);
+      line-height: var(--prose-leading);
+      color: var(--ink-body);
+      margin: 0 0 12px 0;
+    }
+
+    .linked-signals {
+      font-size: 12.5px;
+      color: var(--ink-muted);
+      margin: 0 0 14px 0;
+      line-height: 1.5;
+    }
+
+    .linked-signals strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .takeaway-box {
+      background: var(--surface-callout);
+      border-radius: 7px;
+      padding: 12px 15px;
+      font-size: 14.5px;
+      line-height: 1.58;
+      color: var(--ink);
+    }
+
+    .takeaway-label {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-right: 6px;
+    }
+
+    /* --- Section 3: Domain Briefings --- */
+    .domain-section {
+      margin-bottom: 42px;
+    }
+
+    .domain-banner {
+      padding: 14px 0 12px 0;
+      border-top: 2px solid var(--border-strong);
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 22px;
+    }
+
+    .domain-banner h3 {
+      font-family: "Newsreader", Georgia, serif;
+      font-size: 21px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      color: var(--ink);
+      margin: 0 0 5px 0;
+    }
+
+    .domain-takeaway {
+      font-family: "Newsreader", Georgia, serif;
+      font-style: italic;
+      font-size: 15.5px;
+      color: var(--ink-muted);
+      margin: 0;
+      line-height: 1.45;
+    }
+
+    .story {
+      padding: 20px 0 28px 0;
+      border-bottom: 1px solid var(--border);
+      transition: opacity 0.2s ease;
+    }
+
+    .story:last-child {
+      border-bottom: none;
+      padding-bottom: 8px;
+    }
+
+    .story.is-read {
+      opacity: 0.56;
+    }
+
+    .story.is-hidden {
+      display: none;
+    }
+
+    .story-meta-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+
+    .story-badges {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      padding: 3px 8px;
+      border-radius: 5px;
+    }
+
+    .pill-high { background: var(--high-bg); color: var(--high-ink); }
+    .pill-medium { background: var(--med-bg); color: var(--med-ink); }
+    .pill-monitor { background: var(--mon-bg); color: var(--mon-ink); }
+    .pill-corr { background: var(--corr-bg); color: var(--corr-ink); }
+    .pill-single { background: var(--surface-subtle); color: var(--ink-muted); }
+
+    .mark-read-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--ink-muted);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 3.5px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .mark-read-btn:hover {
+      color: var(--ink);
+      border-color: var(--accent);
+    }
+
+    .story.is-read .mark-read-btn {
+      background: var(--corr-bg);
+      color: var(--corr-ink);
+      border-color: transparent;
+    }
+
+    .story-title {
+      font-family: "Newsreader", Georgia, serif;
+      font-size: 22px;
+      font-weight: 600;
+      line-height: 1.28;
+      letter-spacing: -0.015em;
+      color: var(--ink);
+      margin: 0 0 14px 0;
+    }
+
+    .facts-band {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 18px;
+      margin-bottom: 18px;
+    }
+
+    .facts-label {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+      margin: 0 0 8px 0;
+    }
+
+    .facts-list {
+      margin: 0;
+      padding: 0 0 0 17px;
+    }
+
+    .facts-list li {
+      font-size: 14.5px;
+      line-height: 1.56;
+      color: var(--ink);
+      margin-bottom: 6px;
+    }
+
+    .facts-list li:last-child {
+      margin-bottom: 0;
+    }
+
+    .story-prose {
+      margin: 0 0 18px 0;
+    }
+
+    .story-prose p {
+      font-size: var(--prose-size);
+      line-height: var(--prose-leading);
+      color: var(--ink-body);
+      margin: 0 0 15px 0;
+      max-width: 68ch;
+    }
+
+    .story-prose p:last-child {
+      margin-bottom: 0;
+    }
+
+    /* Executive Skim Mode hides multi-paragraph deep-dive prose for rapid 90-second scanning */
+    body.skim-mode .story-prose {
+      display: none;
+    }
+
+    .story-implication {
+      background: var(--surface-callout);
+      border-radius: 8px;
+      padding: 13px 16px;
+      font-size: 14.5px;
+      line-height: 1.58;
+      color: var(--ink);
+      margin-bottom: 12px;
+    }
+
+    .story-sources {
+      font-size: 12.5px;
+      color: var(--ink-muted);
+      margin: 0;
+    }
+
+    .story-sources a {
+      color: var(--accent-link);
+      text-decoration: none;
+      font-weight: 500;
+    }
+
+    .story-sources a:hover {
+      text-decoration: underline;
+    }
+
+    /* --- Section 4: Watchlist --- */
+    .watchlist-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .watchlist-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.75px;
+    }
+
+    .watchlist-table th {
+      text-align: left;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+      background: var(--surface-subtle);
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .watchlist-table td {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+      line-height: 1.5;
+      color: var(--ink-body);
+    }
+
+    .watchlist-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    .watchlist-table td strong {
+      color: var(--ink);
+    }
+
+    /* --- Empty filter state --- */
+    .empty-filter-note {
+      display: none;
+      padding: 18px;
+      text-align: center;
+      font-size: 14px;
+      color: var(--ink-muted);
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: 8px;
+      margin-bottom: 18px;
+    }
+
+    /* --- Footer --- */
+    .site-footer {
+      margin-top: 44px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      font-size: 12.5px;
+      line-height: 1.6;
+      color: var(--ink-muted);
+    }
+
+    .site-footer strong {
+      color: var(--ink);
+    }
+
+    /* --- Responsive --- */
+    @media (max-width: 1020px) {
+      .shell {
+        grid-template-columns: minmax(0, 720px);
+        gap: 0;
+        padding-top: 24px;
+      }
+      .toc-rail {
+        display: none;
+      }
+      .mobile-jump {
+        display: flex;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .topbar-inner {
+        padding: 9px 14px;
+      }
+      .shell {
+        padding: 20px 16px 64px 16px;
+      }
+      .snapshot-panel,
+      .connection-item {
+        padding: 16px 16px;
+      }
+      .connection-header {
+        flex-direction: column;
+        gap: 6px;
+      }
+      .watchlist-table thead {
+        display: none;
+      }
+      .watchlist-table,
+      .watchlist-table tbody,
+      .watchlist-table tr,
+      .watchlist-table td {
+        display: block;
+        width: 100%;
+      }
+      .watchlist-table tr {
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--border);
+      }
+      .watchlist-table td {
+        border: none;
+        padding: 3px 0;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="progress-track" aria-hidden="true">
+    <div class="progress-fill" id="progressFill"></div>
+  </div>
+
+  <!-- Top Utility Bar -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-group">
+        <a class="brand-mark" href="{{ home_href }}">Strategic Brief</a>
+        {% if archive_entries %}
+        <select class="archive-select" id="archiveSelect" aria-label="Select brief date">
+          {% for entry in archive_entries %}
+          <option
+            value="{{ entry.href }}"
+            {% if entry.brief_date == brief.metadata.brief_date %}selected{% endif %}
+          >
+            {{ entry.brief_date }}{% if loop.first %} (Latest){% endif %}
+          </option>
+          {% endfor %}
+        </select>
+        {% endif %}
+      </div>
+
+      <div class="controls-group">
+        <div class="segmented" role="group" aria-label="Reading depth">
+          <button type="button" class="seg-btn" id="modeFull" aria-pressed="true">Full Read</button>
+          <button type="button" class="seg-btn" id="modeSkim" aria-pressed="false">Quick Skim</button>
+        </div>
+
+        <div class="segmented" role="group" aria-label="Impact filter">
+          <button type="button" class="seg-btn" id="filterAll" aria-pressed="true">All</button>
+          <button type="button" class="seg-btn" id="filterHigh" aria-pressed="false">High Impact</button>
+        </div>
+
+        <div class="segmented" role="group" aria-label="Font size">
+          <button type="button" class="seg-btn" data-set-size="sm" aria-pressed="false" title="Small text">A-</button>
+          <button type="button" class="seg-btn" data-set-size="md" aria-pressed="true" title="Default text">A</button>
+          <button type="button" class="seg-btn" data-set-size="lg" aria-pressed="false" title="Large text">A+</button>
+        </div>
+
+        <div class="segmented" role="group" aria-label="Color theme">
+          <button type="button" class="seg-btn" data-set-theme="paper" aria-pressed="true">Paper</button>
+          <button type="button" class="seg-btn" data-set-theme="sepia" aria-pressed="false">Sepia</button>
+          <button type="button" class="seg-btn" data-set-theme="night" aria-pressed="false">Night</button>
+        </div>
+
+        {% if pdf_href %}
+        <a class="pdf-link" href="{{ pdf_href }}" download>PDF</a>
+        {% endif %}
+      </div>
+    </div>
+  </header>
+
+  <!-- Mobile Quick-Jump Bar -->
+  <nav class="mobile-jump" aria-label="Jump to section">
+    <a href="#snapshot">Snapshot</a>
+    <a href="#connections">Connecting the Dots</a>
+    {% for section in brief.domain_sections %}
+    <a href="#domain-{{ section.domain_id }}">{{ section.short_label }}</a>
+    {% endfor %}
+    {% if brief.watchlist %}
+    <a href="#watchlist">Watchlist</a>
+    {% endif %}
+  </nav>
+
+  <!-- Main Two-Column Reading Shell -->
+  <div class="shell">
+    <!-- Sticky Left Table of Contents -->
+    <aside class="toc-rail" aria-label="Table of contents">
+      <p class="toc-heading">In This Brief</p>
+      <ul class="toc-list">
+        <li><a class="toc-link is-active" href="#snapshot">01 · Executive Snapshot</a></li>
+        <li><a class="toc-link" href="#connections">02 · Connecting the Dots</a></li>
+        <li><a class="toc-link" href="#domains">03 · Domain Briefings</a></li>
+        {% for section in brief.domain_sections %}
+        <li>
+          <a class="toc-link toc-sub" href="#domain-{{ section.domain_id }}">
+            {{ section.short_label }} ({{ section.stories | length }})
+          </a>
+        </li>
+        {% endfor %}
+        {% if brief.watchlist %}
+        <li><a class="toc-link" href="#watchlist">04 · Forward Watchlist</a></li>
+        {% endif %}
+      </ul>
+
+      <div class="read-tracker">
+        <div>Stories read: <strong id="readCounter">0 / {{ brief.metadata.total_stories_published }}</strong></div>
+        <div class="read-bar"><div class="read-bar-fill" id="readBarFill"></div></div>
+      </div>
+    </aside>
+
+    <!-- Focused Editorial Reading Column -->
+    <main class="reader" id="briefMain" data-brief-date="{{ brief.metadata.brief_date }}">
+      <header class="masthead">
+        <p class="masthead-date">Daily Intelligence Brief · {{ brief.metadata.brief_date }}</p>
+        <h1>{{ brief.title }}</h1>
+        <p class="masthead-sub">{{ brief.subtitle }}</p>
+        <div class="meta-row">
+          <span><strong>{{ read_minutes }} min</strong> read</span>
+          <span><strong>{{ brief.metadata.total_stories_published }}</strong> stories across {{ brief.domain_sections | length }} domains</span>
+          <span><strong>{{ brief.metadata.corroborated_story_count }}</strong> corroborated</span>
+          <span>Prepared for <strong>{{ brief.audience_role }}</strong></span>
+        </div>
+      </header>
+
+      <!-- Section 1: Executive Snapshot -->
+      <section class="brief-section" id="snapshot">
+        <p class="section-eyebrow">Section 01 · Bottom Line Up Front</p>
+        <h2 class="section-heading">Executive Snapshot</h2>
+        <div class="snapshot-panel">
+          <ul class="snapshot-list">
+            {% for bullet in brief.executive_snapshot %}
+            <li>{{ bullet }}</li>
+            {% endfor %}
+          </ul>
+        </div>
+      </section>
+
+      <!-- Section 2: Connecting the Dots -->
+      <section class="brief-section" id="connections">
+        <p class="section-eyebrow">Section 02 · Cross-Article Synthesis</p>
+        <h2 class="section-heading">Connecting the Dots</h2>
+        {% for conn in brief.cross_domain_connections %}
+        <article class="connection-item">
+          <div class="connection-header">
+            <h3 class="connection-title">{{ loop.index }}. {{ conn.title }}</h3>
+            <span class="horizon-tag">{{ conn.time_horizon }}</span>
+          </div>
+          <div class="domain-tags">
+            {% for d in conn.connected_domains %}
+            <span class="domain-tag">{{ d }}</span>
+            {% endfor %}
+          </div>
+          <p class="connection-prose">{{ conn.synthesis }}</p>
+          <p class="linked-signals">
+            <strong>Linked Signals:</strong> {{ conn.linked_headlines | join("  ·  ") }}
+          </p>
+          <div class="takeaway-box">
+            <span class="takeaway-label">Strategic Takeaway</span>{{ conn.strategist_takeaway }}
+          </div>
+        </article>
+        {% endfor %}
+      </section>
+
+      <!-- Section 3: Domain Briefings -->
+      <section class="brief-section" id="domains">
+        <p class="section-eyebrow">Section 03 · Verified Factual Reporting</p>
+        <h2 class="section-heading">Global Domain Briefings</h2>
+
+        <div class="empty-filter-note" id="emptyFilterNote">
+          No stories match the current filter. Switch back to <strong>All</strong> above to view every topic.
+        </div>
+
+        {% for section in brief.domain_sections %}
+        <div class="domain-section" id="domain-{{ section.domain_id }}">
+          <div class="domain-banner">
+            <h3>{{ section.domain_name }}</h3>
+            <p class="domain-takeaway">{{ section.bottom_line }}</p>
+          </div>
+
+          {% for story in section.stories %}
+          <article
+            class="story"
+            data-story-id="{{ story.cluster_id }}"
+            data-impact="{{ story.impact }}"
+          >
+            <div class="story-meta-bar">
+              <div class="story-badges">
+                {% if story.impact == "HIGH" %}
+                <span class="pill pill-high">High Impact</span>
+                {% elif story.impact == "MEDIUM" %}
+                <span class="pill pill-medium">Medium</span>
+                {% else %}
+                <span class="pill pill-monitor">Monitor</span>
+                {% endif %}
+
+                {% if story.verification_status == "CORROBORATED" %}
+                <span class="pill pill-corr">Corroborated</span>
+                {% else %}
+                <span class="pill pill-single">Single Source</span>
+                {% endif %}
+              </div>
+
+              <button type="button" class="mark-read-btn" data-toggle-read="{{ story.cluster_id }}">
+                Mark read
+              </button>
+            </div>
+
+            <h4 class="story-title">{{ story.neutral_headline }}</h4>
+
+            <div class="facts-band">
+              <p class="facts-label">Key Verified Facts</p>
+              <ul class="facts-list">
+                {% for fact in story.key_facts %}
+                <li>{{ fact }}</li>
+                {% endfor %}
+              </ul>
+            </div>
+
+            {% if story.detailed_analysis %}
+            <div class="story-prose">
+              {% for para in story.detailed_analysis %}
+              <p>{{ para }}</p>
+              {% endfor %}
+            </div>
+            {% endif %}
+
+            <div class="story-implication">
+              <span class="takeaway-label">Strategic Implication</span>{{ story.strategic_implication }}
+            </div>
+
+            <p class="story-sources">
+              Sources:
+              {% for src in story.sources %}
+                <a href="{{ src.url }}" target="_blank" rel="noopener noreferrer">{{ src.name }}</a>{% if not loop.last %} · {% endif %}
+              {% endfor %}
+            </p>
+          </article>
+          {% endfor %}
+        </div>
+        {% endfor %}
+      </section>
+
+      <!-- Section 4: Watchlist -->
+      {% if brief.watchlist %}
+      <section class="brief-section" id="watchlist">
+        <p class="section-eyebrow">Section 04 · Forward Radar</p>
+        <h2 class="section-heading">Key Catalysts &amp; Strategic Watchlist</h2>
+        <div class="watchlist-wrap">
+          <table class="watchlist-table">
+            <thead>
+              <tr>
+                <th style="width: 26%;">Catalyst</th>
+                <th style="width: 20%;">Domain</th>
+                <th style="width: 14%;">Window</th>
+                <th style="width: 40%;">Strategic Trigger</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in brief.watchlist %}
+              <tr>
+                <td><strong>{{ item.catalyst }}</strong></td>
+                <td>{{ item.domain }}</td>
+                <td>{{ item.expected_window }}</td>
+                <td>{{ item.strategic_trigger }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      {% endif %}
+
+      <footer class="site-footer">
+        <strong>Methodology &amp; Provenance:</strong>
+        Compiled from {{ brief.metadata.sources_used | join(", ") }}
+        {% if brief.metadata.full_text_articles_enriched %}
+          ({{ brief.metadata.full_text_articles_enriched }} full-text articles enriched)
+        {% endif %}
+        using a two-pass analytical pipeline ({{ brief.metadata.models_used | join(" → ") }}).
+        Generated {{ brief.metadata.generated_at_utc }}.
+      </footer>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const body = document.body;
+      const mainEl = document.getElementById("briefMain");
+      const briefDate = mainEl ? mainEl.dataset.briefDate : "latest";
+      const readStorageKey = "strategic_brief_read_" + briefDate;
+
+      // 1. Scroll reading progress bar
+      const progressFill = document.getElementById("progressFill");
+      function updateScrollProgress() {
+        const scrollTop = window.scrollY || document.documentElement.scrollTop;
+        const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+        const pct = docHeight > 0 ? Math.min(100, Math.max(0, (scrollTop / docHeight) * 100)) : 0;
+        if (progressFill) progressFill.style.width = pct.toFixed(1) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+
+      // 2. Theme switcher (Paper / Sepia / Night)
+      const themeBtns = document.querySelectorAll("[data-set-theme]");
+      function applyTheme(theme) {
+        root.setAttribute("data-theme", theme);
+        themeBtns.forEach((btn) => {
+          btn.setAttribute("aria-pressed", String(btn.dataset.setTheme === theme));
+        });
+        try { localStorage.setItem("strategic_brief_theme", theme); } catch (_) {}
+      }
+      themeBtns.forEach((btn) => btn.addEventListener("click", () => applyTheme(btn.dataset.setTheme)));
+      try {
+        const savedTheme = localStorage.getItem("strategic_brief_theme");
+        if (savedTheme) applyTheme(savedTheme);
+      } catch (_) {}
+
+      // 3. Font size switcher (S / M / L)
+      const sizeBtns = document.querySelectorAll("[data-set-size]");
+      function applySize(size) {
+        root.setAttribute("data-size", size);
+        sizeBtns.forEach((btn) => {
+          btn.setAttribute("aria-pressed", String(btn.dataset.setSize === size));
+        });
+        try { localStorage.setItem("strategic_brief_size", size); } catch (_) {}
+      }
+      sizeBtns.forEach((btn) => btn.addEventListener("click", () => applySize(btn.dataset.setSize)));
+      try {
+        const savedSize = localStorage.getItem("strategic_brief_size");
+        if (savedSize) applySize(savedSize);
+      } catch (_) {}
+
+      // 4. Full Read vs Quick Skim toggle
+      const modeFull = document.getElementById("modeFull");
+      const modeSkim = document.getElementById("modeSkim");
+      function setSkimMode(isSkim) {
+        body.classList.toggle("skim-mode", isSkim);
+        if (modeFull) modeFull.setAttribute("aria-pressed", String(!isSkim));
+        if (modeSkim) modeSkim.setAttribute("aria-pressed", String(isSkim));
+      }
+      if (modeFull) modeFull.addEventListener("click", () => setSkimMode(false));
+      if (modeSkim) modeSkim.addEventListener("click", () => setSkimMode(true));
+
+      // 5. Impact filter (All vs High Impact)
+      const filterAll = document.getElementById("filterAll");
+      const filterHigh = document.getElementById("filterHigh");
+      const stories = Array.from(document.querySelectorAll(".story"));
+      const domainSections = Array.from(document.querySelectorAll(".domain-section"));
+      const emptyFilterNote = document.getElementById("emptyFilterNote");
+
+      function applyImpactFilter(highOnly) {
+        if (filterAll) filterAll.setAttribute("aria-pressed", String(!highOnly));
+        if (filterHigh) filterHigh.setAttribute("aria-pressed", String(highOnly));
+        let visibleCount = 0;
+        stories.forEach((el) => {
+          const match = !highOnly || el.dataset.impact === "HIGH";
+          el.classList.toggle("is-hidden", !match);
+          if (match) visibleCount += 1;
+        });
+        domainSections.forEach((sec) => {
+          const hasVisible = sec.querySelector(".story:not(.is-hidden)") !== null;
+          sec.style.display = hasVisible ? "" : "none";
+        });
+        if (emptyFilterNote) emptyFilterNote.style.display = visibleCount === 0 ? "block" : "none";
+      }
+      if (filterAll) filterAll.addEventListener("click", () => applyImpactFilter(false));
+      if (filterHigh) filterHigh.addEventListener("click", () => applyImpactFilter(true));
+
+      // 6. Mark-as-Read persistence per brief date
+      let readSet = new Set();
+      try {
+        const stored = JSON.parse(localStorage.getItem(readStorageKey) || "[]");
+        if (Array.isArray(stored)) readSet = new Set(stored);
+      } catch (_) {}
+
+      const readCounter = document.getElementById("readCounter");
+      const readBarFill = document.getElementById("readBarFill");
+
+      function syncReadUI() {
+        stories.forEach((storyEl) => {
+          const id = storyEl.dataset.storyId;
+          const isRead = readSet.has(id);
+          storyEl.classList.toggle("is-read", isRead);
+          const btn = storyEl.querySelector("[data-toggle-read]");
+          if (btn) btn.textContent = isRead ? "✓ Read" : "Mark read";
+        });
+        const total = stories.length;
+        const done = stories.filter((el) => readSet.has(el.dataset.storyId)).length;
+        if (readCounter) readCounter.textContent = done + " / " + total;
+        if (readBarFill) readBarFill.style.width = total > 0 ? ((done / total) * 100) + "%" : "0%";
+      }
+
+      document.querySelectorAll("[data-toggle-read]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const id = btn.dataset.toggleRead;
+          if (readSet.has(id)) readSet.delete(id);
+          else readSet.add(id);
+          try { localStorage.setItem(readStorageKey, JSON.stringify(Array.from(readSet))); } catch (_) {}
+          syncReadUI();
+        });
+      });
+      syncReadUI();
+
+      // 7. Archive switcher navigation
+      const archiveSelect = document.getElementById("archiveSelect");
+      if (archiveSelect) {
+        archiveSelect.addEventListener("change", () => {
+          if (archiveSelect.value) window.location.href = archiveSelect.value;
+        });
+      }
+
+      // 8. Active TOC highlighting via IntersectionObserver
+      const tocLinks = Array.from(document.querySelectorAll(".toc-link"));
+      const observedTargets = tocLinks
+        .map((link) => document.querySelector(link.getAttribute("href")))
+        .filter(Boolean);
+
+      if ("IntersectionObserver" in window && observedTargets.length > 0) {
+        const observer = new IntersectionObserver(
+          (entries) => {
+            entries.forEach((entry) => {
+              if (entry.isIntersecting) {
+                const id = "#" + entry.target.id;
+                tocLinks.forEach((l) => l.classList.toggle("is-active", l.getAttribute("href") === id));
+              }
+            });
+          },
+          { rootMargin: "-15% 0px -70% 0px", threshold: 0 }
+        );
+        observedTargets.forEach((target) => observer.observe(target));
+      }
+    })();
+  </script>
+</body>
+</html>

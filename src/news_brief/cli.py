@@ -37,6 +37,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="Directory to write the generated PDF and JSON brief (default: ./output).",
     )
     parser.add_argument(
+        "--site-dir",
+        type=Path,
+        default=Path("site"),
+        help="Directory to write the static responsive web edition & archive (default: ./site).",
+    )
+    parser.add_argument(
+        "--site-url",
+        type=str,
+        default=None,
+        help="Public web URL included as a 'Read Online' button in the morning email.",
+    )
+    parser.add_argument(
         "--demo",
         action="store_true",
         help="Run using the built-in multi-domain demo dataset (no NEWSAPI_KEY required).",
@@ -49,7 +61,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-email",
         action="store_true",
-        help="Generate the PDF and JSON locally without sending an email.",
+        help="Generate the PDF and web edition locally without sending an email.",
     )
     parser.add_argument(
         "--no-full-text",
@@ -94,6 +106,8 @@ def main(argv: list[str] | None = None) -> int:
             config_path=args.config,
             env_file=args.env_file,
             output_dir=args.output_dir,
+            site_dir=args.site_dir,
+            site_url=args.site_url,
             demo=args.demo,
             use_gemini_in_demo=args.use_gemini,
             send_email=not args.no_email,
@@ -107,6 +121,9 @@ def main(argv: list[str] | None = None) -> int:
 
     ev = result.eval_report
     print("\nDaily Brief Generated Successfully")
+    if result.site_result:
+        print(f"  Web:     {result.site_result.index_html.resolve()} "
+              f"({result.site_result.total_archived_days} archived day(s))")
     print(f"  PDF:     {result.pdf_path.resolve()}")
     print(f"  JSON:    {result.json_path.resolve()}")
     print(f"  Eval:    {result.eval_path.resolve()} ({ev.overall_status}: "

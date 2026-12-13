@@ -20,8 +20,8 @@ brief:
 
 llm:
   # Using gemini-3.5-flash-lite for both passes keeps daily runs within Google AI Studio's free tier ($0/mo).
-  fact_extraction_model: "gemini-3.5-flash-lite"
-  synthesis_model: "gemini-3.5-flash-lite"
+  fact_extraction_model: "gemini-4-hydrogen"
+  synthesis_model: "gemini-4-hydrogen"
   temperature: 0.1
 
 sources:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
-from news_brief.models import RawArticle, StoryCluster
+from news_brief.models import RawArticle, StoryCluster, canonical_outlet_name
 
 _TRACKING_PARAMS = {
     "utm_source",
@@ -34,6 +34,7 @@ _STOPWORDS = {
 }
 
 _RAW_TOKEN_RE = re.compile(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*")
+_YEAR_TOKEN_RE = re.compile(r"^20\d{2}$")
 
 
 def normalize_url(url: str) -> str:
@@ -58,7 +59,7 @@ def _weighted_tokens(text: str) -> dict[str, float]:
     weights: dict[str, float] = {}
     for raw in _RAW_TOKEN_RE.findall(text):
         lower = raw.lower()
-        if len(lower) < 2 or lower in _STOPWORDS:
+        if len(lower) < 2 or lower in _STOPWORDS or _YEAR_TOKEN_RE.match(lower):
             continue
         has_digit = any(ch.isdigit() for ch in raw)
         is_acronym = raw.isupper() and len(raw) >= 2
@@ -86,7 +87,7 @@ def _story_similarity(a: RawArticle, b: RawArticle) -> float:
         return 0.0
 
     shared_keys = wa.keys() & wb.keys()
-    if not shared_keys:
+    if len(shared_keys) < 3:
         return 0.0
 
     shared_weight = sum(min(wa[k], wb[k]) for k in shared_keys)
@@ -104,7 +105,7 @@ def cluster_articles(
     *,
     similarity_threshold: float = 0.20,
 ) -> list[StoryCluster]:
-    """Deduplicate identical URLs and group corroborating coverage of the same event within each domain."""
+    """Deduplicate identical URLs and group corroborating coverage across all ingested feeds."""
     # Step 1: exact URL deduplication (keep richest content)
     by_url: dict[str, RawArticle] = {}
     for article in articles:
@@ -113,45 +114,52 @@ def cluster_articles(
         if existing is None or len(article.combined_text) > len(existing.combined_text):
             by_url[norm] = article
 
-    # Step 2: group by domain and cluster overlapping events
-    by_domain: dict[str, list[RawArticle]] = {}
+    # Step 2: cluster overlapping events globally against each group's seed article
+    groups: list[list[RawArticle]] = []
     for article in by_url.values():
-        by_domain.setdefault(article.domain_id, []).append(article)
+        placed = False
+        for group in groups:
+            if _story_similarity(article, group[0]) >= similarity_threshold:
+                group.append(article)
+                placed = True
+                break
+        if not placed:
+            groups.append([article])
+
+    # Step 3: assign each group's initial domain by majority vote and sort per domain
+    groups_by_domain: dict[str, tuple[str, list[list[RawArticle]]]] = {}
+    for group in groups:
+        counts: dict[str, int] = {}
+        names: dict[str, str] = {}
+        for art in group:
+            counts[art.domain_id] = counts.get(art.domain_id, 0) + 1
+            names.setdefault(art.domain_id, art.domain_name)
+        chosen_domain_id = max(counts, key=lambda did: counts[did])
+        chosen_domain_name = names[chosen_domain_id]
+
+        if chosen_domain_id not in groups_by_domain:
+            groups_by_domain[chosen_domain_id] = (chosen_domain_name, [])
+        groups_by_domain[chosen_domain_id][1].append(group)
 
     clusters: list[StoryCluster] = []
-    for domain_id, domain_articles in by_domain.items():
-        domain_clusters: list[list[RawArticle]] = []
-
-        for article in domain_articles:
-            placed = False
-            for group in domain_clusters:
-                if any(
-                    _story_similarity(article, member) >= similarity_threshold
-                    for member in group
-                ):
-                    group.append(article)
-                    placed = True
-                    break
-            if not placed:
-                domain_clusters.append([article])
-
-        # Prefer corroborated (multi-source) clusters first, then richer text
-        domain_clusters.sort(
+    for domain_id, (domain_name, domain_groups) in groups_by_domain.items():
+        # Prefer corroborated (independent-outlet) clusters first, then distinct feeds, then richer text
+        domain_groups.sort(
             key=lambda grp: (
+                len({canonical_outlet_name(a.source_name) for a in grp}),
                 len({a.source_name for a in grp}),
                 sum(len(a.combined_text) for a in grp),
             ),
             reverse=True,
         )
 
-        for idx, group in enumerate(domain_clusters, start=1):
-            # Choose the cleanest/most descriptive headline as canonical
+        for idx, group in enumerate(domain_groups, start=1):
             canonical = min(group, key=lambda a: (a.title.count("!"), len(a.title)))
             clusters.append(
                 StoryCluster(
                     cluster_id=f"{domain_id}_{idx:02d}",
                     domain_id=domain_id,
-                    domain_name=canonical.domain_name,
+                    domain_name=domain_name,
                     canonical_title=canonical.title,
                     articles=group,
                 )

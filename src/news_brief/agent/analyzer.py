@@ -76,15 +76,17 @@ def assemble_daily_brief(
     """Combine Pass 1 facts, Pass 2 strategic synthesis, and verified source URLs into a DailyBrief."""
     cluster_map = {c.cluster_id: c for c in clusters}
     takeaway_map = {t.domain_id: t.bottom_line for t in pass2.domain_takeaways}
+    valid_domain_ids = {d.id for d in config.domains}
 
     stories_by_domain: dict[str, list[EnrichedBriefStory]] = {}
-    corroborated_count = 0
 
     for item in pass1.stories:
         cluster = cluster_map.get(item.cluster_id)
         if cluster is None:
             logger.warning("Skipping extracted story with unknown cluster_id=%s", item.cluster_id)
             continue
+
+        resolved_domain_id = item.domain_id if item.domain_id in valid_domain_ids else cluster.domain_id
 
         # Deterministically enforce source citations & corroboration from actual ingested clusters
         seen_urls: set[str] = set()
@@ -102,12 +104,10 @@ def assemble_daily_brief(
             )
 
         verified_status = "CORROBORATED" if cluster.is_corroborated else "SINGLE_SOURCE"
-        if verified_status == "CORROBORATED":
-            corroborated_count += 1
 
         enriched = EnrichedBriefStory(
             cluster_id=item.cluster_id,
-            domain_id=cluster.domain_id,
+            domain_id=resolved_domain_id,
             neutral_headline=item.neutral_headline,
             key_facts=item.key_facts,
             detailed_analysis=item.detailed_analysis,
@@ -116,7 +116,7 @@ def assemble_daily_brief(
             verification_status=verified_status,
             sources=citations,
         )
-        stories_by_domain.setdefault(cluster.domain_id, []).append(enriched)
+        stories_by_domain.setdefault(resolved_domain_id, []).append(enriched)
 
     domain_sections: list[DomainBriefSection] = []
     published_count = 0
@@ -141,6 +141,13 @@ def assemble_daily_brief(
                 stories=capped,
             )
         )
+
+    corroborated_count = sum(
+        1
+        for sec in domain_sections
+        for story in sec.stories
+        if story.verification_status == "CORROBORATED"
+    )
 
     now_utc = datetime.now(timezone.utc)
     resolved_date = brief_date or now_utc.strftime("%Y-%m-%d")
@@ -260,12 +267,17 @@ class GeminiBriefAnalyzer:
             config.brief.paragraphs_per_story,
             len(clusters),
         )
+        all_domains_payload = [
+            {"domain_id": d.id, "domain_name": d.name, "short_label": d.short_label}
+            for d in config.domains
+        ]
         pass1_prompt = build_pass1_user_prompt(
             clusters_json=_serialize_clusters(clusters),
             audience_role=config.brief.audience_role,
             audience_focus=config.brief.audience_focus,
             max_per_domain=config.brief.max_stories_per_domain_in_brief,
             paragraphs_per_story=config.brief.paragraphs_per_story,
+            domains_json=json.dumps(all_domains_payload, indent=2),
         )
         pass1 = self._call_structured(
             model=self.fact_model,
@@ -275,19 +287,36 @@ class GeminiBriefAnalyzer:
         )
 
         # Pass 2: Cross-article strategic synthesis
+        cluster_map = {c.cluster_id: c for c in clusters}
+        domain_map = {d.id: d.name for d in config.domains}
+        pass2_stories_payload: list[dict[str, object]] = []
+        active_domain_ids: set[str] = set()
+        for story in pass1.stories:
+            cluster = cluster_map.get(story.cluster_id)
+            if cluster is None:
+                continue
+            resolved_domain_id = story.domain_id if story.domain_id in domain_map else cluster.domain_id
+            active_domain_ids.add(resolved_domain_id)
+            item_dict = story.model_dump()
+            item_dict["domain_id"] = resolved_domain_id
+            item_dict["domain_name"] = domain_map[resolved_domain_id]
+            item_dict["verification_status"] = (
+                "CORROBORATED" if cluster.is_corroborated else "SINGLE_SOURCE"
+            )
+            pass2_stories_payload.append(item_dict)
+
         logger.info(
             "Pass 2 (%s): Synthesizing cross-domain strategic connections across %d stories...",
             self.synthesis_model,
-            len(pass1.stories),
+            len(pass2_stories_payload),
         )
-        active_domain_ids = {s.domain_id for s in pass1.stories}
         domains_payload = [
             {"domain_id": d.id, "domain_name": d.name}
             for d in config.domains
             if d.id in active_domain_ids
         ]
         pass2_prompt = build_pass2_user_prompt(
-            extracted_stories_json=pass1.model_dump_json(indent=2),
+            extracted_stories_json=json.dumps({"stories": pass2_stories_payload}, indent=2),
             domains_json=json.dumps(domains_payload, indent=2),
             audience_role=config.brief.audience_role,
             audience_focus=config.brief.audience_focus,

@@ -102,3 +102,49 @@ def test_demo_source_covers_all_six_configured_domains() -> None:
     assert providers == [DemoNewsSource.name]
     domain_ids = {a.domain_id for a in articles}
     assert domain_ids == {d.id for d in config.domains}
+
+
+def test_rss_source_interleaves_feeds_round_robin() -> None:
+    from datetime import datetime, timedelta, timezone
+    from email.utils import format_datetime
+
+    now = datetime.now(timezone.utc)
+
+    def _make_rss(prefix: str, count: int, age_hours: int) -> bytes:
+        pub = format_datetime(now - timedelta(hours=age_hours))
+        items = "".join(
+            f"<item><title>{prefix} Story {i}</title>"
+            f"<link>https://feeds.example.com/{prefix.lower()}-{i}</link>"
+            f"<description>Details {i}</description>"
+            f"<pubDate>{pub}</pubDate></item>"
+            for i in range(1, count + 1)
+        )
+        return f'<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>{prefix}</title>{items}</channel></rss>'.encode()
+
+    fast_xml = _make_rss("Fast", 5, age_hours=1)
+    slow_xml = _make_rss("Slow", 3, age_hours=10)
+
+    domain = DomainConfig(
+        id="macro_markets_ma",
+        name="Macroeconomics, Markets & M&A",
+        short_label="Macro & M&A",
+        newsapi_query="macro",
+        rss_feeds=[
+            RSSFeedConfig(name="Fast Wire", url="https://feeds.example.com/fast.xml"),
+            RSSFeedConfig(name="Slow Regulatory", url="https://feeds.example.com/slow.xml"),
+        ],
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "fast.xml" in str(request.url):
+            return httpx.Response(200, content=fast_xml)
+        return httpx.Response(200, content=slow_xml)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    source = RSSNewsSource(client=client)
+    articles = source.fetch_domain(domain, lookback_hours=24, max_articles=4)
+
+    assert len(articles) == 4
+    source_counts = {name: sum(1 for a in articles if a.source_name == name) for name in ("Fast Wire", "Slow Regulatory")}
+    assert source_counts == {"Fast Wire": 2, "Slow Regulatory": 2}
+

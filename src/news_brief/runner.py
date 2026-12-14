@@ -76,8 +76,17 @@ def run_daily_brief(
         len(raw_articles),
     )
     clusters = cluster_articles(raw_articles)
+    max_clusters_per_domain = max(8, config.brief.max_stories_per_domain_in_brief * 3)
+    capped_clusters = []
+    domain_counts: dict[str, int] = {}
+    for cluster in clusters:
+        cnt = domain_counts.get(cluster.domain_id, 0)
+        if cnt < max_clusters_per_domain:
+            capped_clusters.append(cluster)
+            domain_counts[cluster.domain_id] = cnt + 1
+    clusters = capped_clusters
     logger.info(
-        "Formed %d distinct story clusters (%d corroborated by 2+ outlets).",
+        "Formed %d candidate story clusters (%d corroborated by 2+ independent outlets).",
         len(clusters),
         sum(1 for c in clusters if c.is_corroborated),
     )

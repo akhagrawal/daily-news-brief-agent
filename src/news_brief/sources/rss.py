@@ -85,7 +85,7 @@ class RSSNewsSource:
             return []
 
         cutoff = datetime.now(timezone.utc) - timedelta(hours=lookback_hours)
-        fresh: list[RawArticle] = []
+        fresh_by_feed: list[list[RawArticle]] = []
         recent_fallback: list[RawArticle] = []
 
         per_feed_cap = max(3, (max_articles // len(domain.rss_feeds)) + 2)
@@ -96,6 +96,7 @@ class RSSNewsSource:
                 continue
 
             parsed = feedparser.parse(raw_bytes)
+            feed_fresh: list[RawArticle] = []
             feed_count = 0
             for entry in parsed.entries:
                 title = _strip_html(entry.get("title") or "")
@@ -125,7 +126,7 @@ class RSSNewsSource:
                 )
 
                 if published_at is None or published_at >= cutoff:
-                    fresh.append(article)
+                    feed_fresh.append(article)
                 else:
                     recent_fallback.append(article)
 
@@ -133,17 +134,33 @@ class RSSNewsSource:
                 if feed_count >= per_feed_cap:
                     break
 
-        # Sort newest first; if fewer than 2 fresh items, backfill with most recent feed entries
-        fresh.sort(
-            key=lambda a: a.published_at or datetime.min.replace(tzinfo=timezone.utc),
-            reverse=True,
-        )
-        if len(fresh) < 2 and recent_fallback:
+            if feed_fresh:
+                feed_fresh.sort(
+                    key=lambda a: a.published_at or datetime.min.replace(tzinfo=timezone.utc),
+                    reverse=True,
+                )
+                fresh_by_feed.append(feed_fresh)
+
+        # Round-robin interleave across feeds so high-volume outlets do not crowd out wire/regulatory feeds
+        selected: list[RawArticle] = []
+        if fresh_by_feed:
+            max_len = max(len(items) for items in fresh_by_feed)
+            for idx in range(max_len):
+                for items in fresh_by_feed:
+                    if idx < len(items):
+                        selected.append(items[idx])
+                        if len(selected) >= max_articles:
+                            break
+                if len(selected) >= max_articles:
+                    break
+
+        # If fewer than 2 fresh items, backfill with most recent feed entries
+        if len(selected) < 2 and recent_fallback:
             recent_fallback.sort(
                 key=lambda a: a.published_at or datetime.min.replace(tzinfo=timezone.utc),
                 reverse=True,
             )
-            needed = min(max_articles - len(fresh), len(recent_fallback))
-            fresh.extend(recent_fallback[:needed])
+            needed = min(max_articles - len(selected), len(recent_fallback))
+            selected.extend(recent_fallback[:needed])
 
-        return fresh[:max_articles]
+        return selected[:max_articles]

@@ -54,6 +54,33 @@ class RawArticle(BaseModel):
         return "\n".join(parts)
 
 
+_OUTLET_FAMILIES = (
+    "cnbc",
+    "bloomberg",
+    "bbc",
+    "npr",
+    "the guardian",
+    "financial times",
+    "the register",
+    "ars technica",
+    "the hill",
+    "reuters",
+    "associated press",
+    "federal reserve",
+    "sec",
+    "european commission",
+)
+
+
+def canonical_outlet_name(source_name: str) -> str:
+    """Normalize multi-feed publisher labels (e.g., 'CNBC Economy' -> 'cnbc') for corroboration."""
+    cleaned = source_name.split(" - ", 1)[0].strip().lower()
+    for family in _OUTLET_FAMILIES:
+        if cleaned == family or cleaned.startswith(f"{family} "):
+            return family
+    return cleaned
+
+
 class StoryCluster(BaseModel):
     """One distinct real-world event corroborated by one or more articles."""
 
@@ -74,8 +101,12 @@ class StoryCluster(BaseModel):
         return ordered
 
     @property
+    def independent_outlet_count(self) -> int:
+        return len({canonical_outlet_name(s) for s in self.source_names})
+
+    @property
     def is_corroborated(self) -> bool:
-        return len(self.source_names) >= 2
+        return self.independent_outlet_count >= 2
 
 
 # ---------------------------------------------------------------------------

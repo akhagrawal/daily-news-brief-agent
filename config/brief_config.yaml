@@ -9,7 +9,7 @@ brief:
     cloud/AI infrastructure capex, supply-chain resilience, regulatory compliance,
     competitive positioning, M&A/capital allocation, and enterprise go-to-market strategy.
   lookback_hours: 24
-  max_articles_per_domain: 8
+  max_articles_per_domain: 12
   max_stories_per_domain_in_brief: 3
   max_cross_domain_connections: 4
   # Depth controls: target 3-4 fact-dense paragraphs per topic + fetch full article text behind RSS snippets
@@ -49,6 +49,12 @@ domains:
         url: "https://techcrunch.com/feed/"
       - name: "CNBC Technology"
         url: "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=19854910"
+      - name: "Bloomberg Technology"
+        url: "https://feeds.bloomberg.com/technology/news.rss"
+      - name: "NPR Technology"
+        url: "https://feeds.npr.org/1019/rss.xml"
+      - name: "The Guardian Technology"
+        url: "https://www.theguardian.com/technology/rss"
 
   - id: "semiconductors_supply_chain"
     name: "Semiconductors & Global Supply Chains"
@@ -59,6 +65,12 @@ domains:
         url: "https://semiengineering.com/feed/"
       - name: "EE Times"
         url: "https://www.eetimes.com/feed/"
+      - name: "Tom's Hardware"
+        url: "https://www.tomshardware.com/feeds/all"
+      - name: "SemiWiki"
+        url: "https://semiwiki.com/feed/"
+      - name: "Financial Times Technology"
+        url: "https://www.ft.com/technology?format=rss"
 
   - id: "geopolitics_trade_regulation"
     name: "Geopolitics, Trade & Tech Regulation"
@@ -69,6 +81,14 @@ domains:
         url: "https://feeds.bbci.co.uk/news/business/rss.xml"
       - name: "CNBC World"
         url: "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100727362"
+      - name: "The Hill Technology"
+        url: "https://thehill.com/policy/technology/feed/"
+      - name: "European Commission Press"
+        url: "https://ec.europa.eu/commission/presscorner/api/rss?language=en"
+      - name: "Bloomberg Politics"
+        url: "https://feeds.bloomberg.com/politics/news.rss"
+      - name: "Financial Times World"
+        url: "https://www.ft.com/world?format=rss"
 
   - id: "macro_markets_ma"
     name: "Macroeconomics, Markets & M&A"
@@ -79,6 +99,16 @@ domains:
         url: "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258"
       - name: "CNBC Finance"
         url: "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664"
+      - name: "Bloomberg Markets"
+        url: "https://feeds.bloomberg.com/markets/news.rss"
+      - name: "Bloomberg Economics"
+        url: "https://feeds.bloomberg.com/economics/news.rss"
+      - name: "NPR Business"
+        url: "https://feeds.npr.org/1006/rss.xml"
+      - name: "Federal Reserve Press Releases"
+        url: "https://www.federalreserve.gov/feeds/press_all.xml"
+      - name: "SEC Press Releases"
+        url: "https://www.sec.gov/news/pressreleases.rss"
 
   - id: "cybersecurity_enterprise"
     name: "Cybersecurity & Enterprise Software"
@@ -89,6 +119,12 @@ domains:
         url: "https://feeds.feedburner.com/TheHackersNews"
       - name: "BleepingComputer"
         url: "https://www.bleepingcomputer.com/feed/"
+      - name: "Dark Reading"
+        url: "https://www.darkreading.com/rss.xml"
+      - name: "SecurityWeek"
+        url: "https://www.securityweek.com/feed/"
+      - name: "The Register Security"
+        url: "https://www.theregister.com/security/headlines.atom"
 
   - id: "us_international_politics"
     name: "US & International Politics"
@@ -101,3 +137,9 @@ domains:
         url: "https://feeds.npr.org/1014/rss.xml"
       - name: "NPR World"
         url: "https://feeds.npr.org/1004/rss.xml"
+      - name: "The Guardian US Politics"
+        url: "https://www.theguardian.com/us-news/us-politics/rss"
+      - name: "The Guardian World"
+        url: "https://www.theguardian.com/world/rss"
+      - name: "Al Jazeera"
+        url: "https://www.aljazeera.com/xml/rss/all.xml"

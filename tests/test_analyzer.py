@@ -163,3 +163,122 @@ def test_demo_analyzer_produces_complete_six_domain_brief() -> None:
     assert len(brief.cross_domain_connections) >= 3
     assert brief.metadata.corroborated_story_count == 3
     assert brief.metadata.total_stories_published == 11
+
+
+def test_gemini_analyzer_reclassifies_domain_and_includes_rigor_prompts() -> None:
+    config = load_brief_config()
+    articles, providers = ingest_articles(config, demo=True)
+    clusters = cluster_articles(articles)
+
+    geo_cluster = next(c for c in clusters if c.domain_id == "geopolitics_trade_regulation")
+    ai_cluster = next(c for c in clusters if c.domain_id == "ai_cloud_compute")
+
+    pass1_out = Pass1ExtractionOutput(
+        stories=[
+            ExtractedFactStory(
+                cluster_id=geo_cluster.cluster_id,
+                # Reclassified by Pass 1 from geopolitics_trade_regulation -> macro_markets_ma
+                domain_id="macro_markets_ma",
+                neutral_headline="Reclassified Market Financing Story",
+                key_facts=["Fact 1 with attribution.", "Fact 2 with metric."],
+                detailed_analysis=[
+                    "Paragraph 1 covers financing mechanics and exact figures.",
+                    "Paragraph 2 explains debt-market context and credit pricing.",
+                    "Paragraph 3 assesses tech capex implications.",
+                ],
+                strategic_implication="Re-benchmark WACC for leased data centers.",
+                impact="HIGH",
+                verification_status="SINGLE_SOURCE",
+            ),
+            ExtractedFactStory(
+                cluster_id=ai_cluster.cluster_id,
+                # Invalid domain_id -> must fall back safely to ai_cluster.domain_id
+                domain_id="nonexistent_domain",
+                neutral_headline="Fallback Domain Story",
+                key_facts=["Fact 3 with attribution.", "Fact 4 with metric."],
+                detailed_analysis=[
+                    "Paragraph 1 covers cloud infrastructure commitments.",
+                    "Paragraph 2 outlines power procurement mechanics.",
+                    "Paragraph 3 discusses competitive cloud positioning.",
+                ],
+                strategic_implication="Lock in long-term baseload contracts.",
+                impact="MEDIUM",
+                verification_status="SINGLE_SOURCE",
+            ),
+        ]
+    )
+    pass2_out = Pass2SynthesisOutput(
+        executive_snapshot=[
+            "Fed Chair attributed rate moves to tech pricing.",
+            "Cloud providers signed 1.8 GW power agreements.",
+            "Financing spreads widened across neo-cloud operators.",
+        ],
+        cross_domain_connections=[
+            CrossDomainConnection(
+                title="Credit Tightening Meets Cloud Power Capex",
+                connected_domains=[
+                    "Macroeconomics, Markets & M&A",
+                    "AI, Cloud & Compute Infrastructure",
+                ],
+                linked_headlines=[
+                    "Reclassified Market Financing Story",
+                    "Fallback Domain Story",
+                ],
+                synthesis="Higher debt costs tighten financing for power-intensive cloud builds.",
+                strategist_takeaway="Stress-test colocation counterparties before lease signing.",
+                time_horizon="NEAR-TERM (3-12M)",
+            )
+        ],
+        domain_takeaways=[
+            DomainTakeaway(domain_id="macro_markets_ma", bottom_line="Higher credit scrutiny."),
+            DomainTakeaway(domain_id="ai_cloud_compute", bottom_line="Power procurement leads."),
+        ],
+        watchlist=[
+            WatchlistItem(
+                catalyst="Oracle Earnings",
+                domain="Macroeconomics, Markets & M&A",
+                expected_window="Next Monday",
+                strategic_trigger="Check AI capex guidance.",
+            ),
+            WatchlistItem(
+                catalyst="FERC Interconnection Order",
+                domain="AI, Cloud & Compute Infrastructure",
+                expected_window="Q1 2027",
+                strategic_trigger="Re-baseline queue timelines.",
+            ),
+        ],
+    )
+
+    fake_models = _FakeGeminiModels(pass1_out, pass2_out)
+    fake_client = SimpleNamespace(models=fake_models)
+    analyzer = GeminiBriefAnalyzer(
+        api_key="test-key",
+        fact_model="gemini-4-hydrogen",
+        synthesis_model="gemini-4-hydrogen",
+        client=fake_client,  # type: ignore[arg-type]
+    )
+
+    brief = analyzer.analyze(
+        config=config,
+        clusters=clusters,
+        total_articles_ingested=len(articles),
+        sources_used=providers,
+        brief_date="2026-12-14",
+    )
+
+    sections_by_id = {sec.domain_id: sec for sec in brief.domain_sections}
+    assert "geopolitics_trade_regulation" not in sections_by_id
+    assert sections_by_id["macro_markets_ma"].stories[0].neutral_headline == "Reclassified Market Financing Story"
+    assert sections_by_id["macro_markets_ma"].stories[0].domain_id == "macro_markets_ma"
+    assert sections_by_id["ai_cloud_compute"].stories[0].neutral_headline == "Fallback Domain Story"
+    assert sections_by_id["ai_cloud_compute"].stories[0].domain_id == "ai_cloud_compute"
+
+    pass1_call = fake_models.calls[0]
+    pass2_call = fake_models.calls[1]
+    assert "CONFIGURED DOMAINS:" in str(pass1_call["contents"])
+    assert "OVERRIDE FEED DRIFT" in str(pass1_call["config"].system_instruction)
+    assert '"domain_name": "Macroeconomics, Markets & M&A"' in str(pass2_call["contents"])
+    assert "STRICTLY preserve attribution" in str(pass2_call["config"].system_instruction)
+    assert "QUALITY OVER QUOTA" in str(pass2_call["config"].system_instruction)
+    assert "EXACT DOMAIN ACCURACY" in str(pass2_call["config"].system_instruction)
+

@@ -74,3 +74,28 @@ def test_email_renderer_includes_read_online_button_and_pdf_backup() -> None:
     assert url in html
     assert "Executive_Daily_Brief_2026-12-13.pdf" in html
     assert f"Read Today's Brief Online: {url}" in plain
+
+
+def test_web_template_nests_persistent_mobile_categories_in_sticky_topbar() -> None:
+    brief = _demo_brief("2026-12-13")
+    html = SiteGenerator().render_web_html(brief, archive_entries=[])
+
+    topbar_start = html.index('<header class="topbar" id="topbar">')
+    topbar_end = html.index("</header>", topbar_start)
+    mobile_nav_start = html.index('<nav class="mobile-jump" id="mobileJump"')
+    mobile_nav_end = html.index("</nav>", mobile_nav_start)
+
+    assert topbar_start < mobile_nav_start < mobile_nav_end < topbar_end
+    assert "scroll-padding-top: calc(var(--topbar-height" in html
+    assert ".mobile-jump a.is-active" in html
+    assert "--topbar-height" in html
+    assert "mobileJump" in html
+
+    mobile_nav_html = html[mobile_nav_start:mobile_nav_end]
+    assert 'href="#snapshot"' in mobile_nav_html
+    assert 'href="#connections"' in mobile_nav_html
+    for section in brief.domain_sections:
+        assert f'href="#domain-{section.domain_id}"' in mobile_nav_html
+    if brief.watchlist:
+        assert 'href="#watchlist"' in mobile_nav_html
+

@@ -110,7 +110,7 @@
 
     html {
       scroll-behavior: smooth;
-      scroll-padding-top: 76px;
+      scroll-padding-top: calc(var(--topbar-height, 62px) + 14px);
     }
 
     body {
@@ -284,7 +284,7 @@
     /* --- Left Navigation Rail --- */
     .toc-rail {
       position: sticky;
-      top: 76px;
+      top: calc(var(--topbar-height, 62px) + 20px);
       padding-top: 6px;
     }
 
@@ -364,21 +364,34 @@
       transition: width 0.25s ease;
     }
 
-    /* --- Mobile Jump Strip (hidden on desktop) --- */
+    /* --- Mobile Jump Strip (hidden on desktop; sticky inside .topbar on <= 1020px) --- */
     .mobile-jump {
       display: none;
+      align-items: center;
       overflow-x: auto;
       -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+      scroll-padding-inline: 14px;
       gap: 6px;
-      padding: 10px 20px;
-      border-bottom: 1px solid var(--border);
-      background: var(--bg);
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 8px 20px 9px 20px;
+      border-top: 1px solid var(--border);
+      background: transparent;
+    }
+
+    .mobile-jump::-webkit-scrollbar {
+      display: none;
     }
 
     .mobile-jump a {
       flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
       font-size: 12px;
       font-weight: 600;
+      line-height: 1.2;
       color: var(--ink-muted);
       background: var(--surface);
       border: 1px solid var(--border);
@@ -386,10 +399,18 @@
       padding: 5px 12px;
       text-decoration: none;
       white-space: nowrap;
+      transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
     }
 
     .mobile-jump a:hover {
       color: var(--ink);
+      border-color: var(--accent);
+    }
+
+    .mobile-jump a.is-active,
+    .mobile-jump a.is-active:hover {
+      color: var(--surface);
+      background: var(--accent);
       border-color: var(--accent);
     }
 
@@ -859,6 +880,9 @@
 
     /* --- Responsive --- */
     @media (max-width: 1020px) {
+      :root {
+        --topbar-height: 112px;
+      }
       .shell {
         grid-template-columns: minmax(0, 720px);
         gap: 0;
@@ -873,8 +897,18 @@
     }
 
     @media (max-width: 640px) {
+      :root {
+        --topbar-height: 168px;
+      }
       .topbar-inner {
-        padding: 9px 14px;
+        padding: 8px 14px;
+        gap: 8px;
+      }
+      .controls-group {
+        gap: 6px;
+      }
+      .mobile-jump {
+        padding: 7px 14px 8px 14px;
       }
       .shell {
         padding: 20px 16px 64px 16px;
@@ -914,7 +948,7 @@
   </div>
 
   <!-- Top Utility Bar -->
-  <header class="topbar">
+  <header class="topbar" id="topbar">
     <div class="topbar-inner">
       <div class="brand-group">
         <a class="brand-mark" href="{{ home_href }}">Strategic Brief</a>
@@ -960,19 +994,19 @@
         {% endif %}
       </div>
     </div>
-  </header>
 
-  <!-- Mobile Quick-Jump Bar -->
-  <nav class="mobile-jump" aria-label="Jump to section">
-    <a href="#snapshot">Snapshot</a>
-    <a href="#connections">Connecting the Dots</a>
-    {% for section in brief.domain_sections %}
-    <a href="#domain-{{ section.domain_id }}">{{ section.short_label }}</a>
-    {% endfor %}
-    {% if brief.watchlist %}
-    <a href="#watchlist">Watchlist</a>
-    {% endif %}
-  </nav>
+    <!-- Mobile Quick-Jump Bar (sticky inside .topbar) -->
+    <nav class="mobile-jump" id="mobileJump" aria-label="Jump to section">
+      <a class="is-active" href="#snapshot" aria-current="true">Snapshot</a>
+      <a href="#connections">Connecting the Dots</a>
+      {% for section in brief.domain_sections %}
+      <a href="#domain-{{ section.domain_id }}">{{ section.short_label }}</a>
+      {% endfor %}
+      {% if brief.watchlist %}
+      <a href="#watchlist">Watchlist</a>
+      {% endif %}
+    </nav>
+  </header>
 
   <!-- Main Two-Column Reading Shell -->
   <div class="shell">
@@ -1183,6 +1217,115 @@
       const briefDate = mainEl ? mainEl.dataset.briefDate : "latest";
       const readStorageKey = "strategic_brief_read_" + briefDate;
 
+      // 0. Sync sticky header height into --topbar-height for accurate anchor jumps & scroll-spy
+      const topbarEl = document.getElementById("topbar");
+      const mobileJumpEl = document.getElementById("mobileJump");
+      const tocLinks = Array.from(document.querySelectorAll(".toc-link"));
+      const mobileJumpLinks = mobileJumpEl
+        ? Array.from(mobileJumpEl.querySelectorAll("a"))
+        : [];
+      let topbarHeight = 0;
+      let lastDesktopActiveHref = null;
+      let lastMobileActiveHref = null;
+      let navLockUntil = 0;
+      let navRafPending = false;
+
+      function syncTopbarHeight() {
+        if (!topbarEl) return;
+        const h = Math.ceil(topbarEl.getBoundingClientRect().height);
+        if (h > 0 && h !== topbarHeight) {
+          topbarHeight = h;
+          root.style.setProperty("--topbar-height", h + "px");
+        }
+      }
+      syncTopbarHeight();
+      if (topbarEl && "ResizeObserver" in window) {
+        new ResizeObserver(syncTopbarHeight).observe(topbarEl);
+      }
+      window.addEventListener("resize", syncTopbarHeight, { passive: true });
+
+      function getVisibleTargets(links) {
+        return links
+          .map((link) => {
+            const href = link.getAttribute("href");
+            const target = href ? document.querySelector(href) : null;
+            return target && target.offsetParent !== null ? { href, target } : null;
+          })
+          .filter(Boolean);
+      }
+
+      function scrollMobilePillIntoView(activeLink) {
+        if (!mobileJumpEl || !activeLink || mobileJumpEl.offsetParent === null) return;
+        const navRect = mobileJumpEl.getBoundingClientRect();
+        const linkRect = activeLink.getBoundingClientRect();
+        const margin = 24;
+        if (linkRect.left < navRect.left + margin || linkRect.right > navRect.right - margin) {
+          const offsetLeft = linkRect.left - navRect.left + mobileJumpEl.scrollLeft;
+          const targetLeft = offsetLeft - (mobileJumpEl.clientWidth - linkRect.width) / 2;
+          mobileJumpEl.scrollTo({ left: Math.max(0, targetLeft), behavior: "smooth" });
+        }
+      }
+
+      function setActiveLinks(links, activeHref, isMobile) {
+        if (!activeHref) return;
+        let matchedLink = null;
+        links.forEach((link) => {
+          const isMatch = link.getAttribute("href") === activeHref;
+          link.classList.toggle("is-active", isMatch);
+          if (isMobile) {
+            if (isMatch) link.setAttribute("aria-current", "true");
+            else link.removeAttribute("aria-current");
+          }
+          if (isMatch) matchedLink = link;
+        });
+        if (isMobile) {
+          if (activeHref !== lastMobileActiveHref) {
+            lastMobileActiveHref = activeHref;
+            scrollMobilePillIntoView(matchedLink);
+          }
+        } else {
+          lastDesktopActiveHref = activeHref;
+        }
+      }
+
+      function computeActiveHref(links) {
+        const targets = getVisibleTargets(links);
+        if (targets.length === 0) return null;
+        const scrollTop = window.scrollY || document.documentElement.scrollTop;
+        const docHeight = document.documentElement.scrollHeight;
+        if (window.innerHeight + scrollTop >= docHeight - 4) {
+          return targets[targets.length - 1].href;
+        }
+        const threshold = (topbarHeight || 76) + 28;
+        let activeHref = targets[0].href;
+        for (let i = 0; i < targets.length; i += 1) {
+          if (targets[i].target.getBoundingClientRect().top <= threshold) {
+            activeHref = targets[i].href;
+          }
+        }
+        return activeHref;
+      }
+
+      function updateActiveNav() {
+        navRafPending = false;
+        const desktopHref = computeActiveHref(tocLinks);
+        if (desktopHref && desktopHref !== lastDesktopActiveHref) {
+          setActiveLinks(tocLinks, desktopHref, false);
+        }
+        if (Date.now() >= navLockUntil) {
+          const mobileHref = computeActiveHref(mobileJumpLinks);
+          if (mobileHref) {
+            setActiveLinks(mobileJumpLinks, mobileHref, true);
+          }
+        }
+      }
+
+      function scheduleActiveNav() {
+        if (navRafPending) return;
+        navRafPending = true;
+        window.requestAnimationFrame(updateActiveNav);
+      }
+
       // 1. Scroll reading progress bar
       const progressFill = document.getElementById("progressFill");
       function updateScrollProgress() {
@@ -1217,6 +1360,7 @@
           btn.setAttribute("aria-pressed", String(btn.dataset.setSize === size));
         });
         try { localStorage.setItem("strategic_brief_size", size); } catch (_) {}
+        scheduleActiveNav();
       }
       sizeBtns.forEach((btn) => btn.addEventListener("click", () => applySize(btn.dataset.setSize)));
       try {
@@ -1231,6 +1375,7 @@
         body.classList.toggle("skim-mode", isSkim);
         if (modeFull) modeFull.setAttribute("aria-pressed", String(!isSkim));
         if (modeSkim) modeSkim.setAttribute("aria-pressed", String(isSkim));
+        scheduleActiveNav();
       }
       if (modeFull) modeFull.addEventListener("click", () => setSkimMode(false));
       if (modeSkim) modeSkim.addEventListener("click", () => setSkimMode(true));
@@ -1254,8 +1399,13 @@
         domainSections.forEach((sec) => {
           const hasVisible = sec.querySelector(".story:not(.is-hidden)") !== null;
           sec.style.display = hasVisible ? "" : "none";
+          const mobilePill = mobileJumpEl
+            ? mobileJumpEl.querySelector('a[href="#' + sec.id + '"]')
+            : null;
+          if (mobilePill) mobilePill.style.display = hasVisible ? "" : "none";
         });
         if (emptyFilterNote) emptyFilterNote.style.display = visibleCount === 0 ? "block" : "none";
+        updateActiveNav();
       }
       if (filterAll) filterAll.addEventListener("click", () => applyImpactFilter(false));
       if (filterHigh) filterHigh.addEventListener("click", () => applyImpactFilter(true));
@@ -1303,26 +1453,25 @@
         });
       }
 
-      // 8. Active TOC highlighting via IntersectionObserver
-      const tocLinks = Array.from(document.querySelectorAll(".toc-link"));
-      const observedTargets = tocLinks
-        .map((link) => document.querySelector(link.getAttribute("href")))
-        .filter(Boolean);
+      // 8. Unified scroll-spy for desktop TOC rail and sticky mobile category pills
+      mobileJumpLinks.forEach((link) => {
+        link.addEventListener("click", () => {
+          const href = link.getAttribute("href");
+          if (!href) return;
+          navLockUntil = Date.now() + 650;
+          setActiveLinks(mobileJumpLinks, href, true);
+          window.setTimeout(() => {
+            navLockUntil = 0;
+            updateActiveNav();
+          }, 700);
+        });
+      });
 
-      if ("IntersectionObserver" in window && observedTargets.length > 0) {
-        const observer = new IntersectionObserver(
-          (entries) => {
-            entries.forEach((entry) => {
-              if (entry.isIntersecting) {
-                const id = "#" + entry.target.id;
-                tocLinks.forEach((l) => l.classList.toggle("is-active", l.getAttribute("href") === id));
-              }
-            });
-          },
-          { rootMargin: "-15% 0px -70% 0px", threshold: 0 }
-        );
-        observedTargets.forEach((target) => observer.observe(target));
-      }
+      window.addEventListener("touchstart", () => { navLockUntil = 0; }, { passive: true });
+      window.addEventListener("wheel", () => { navLockUntil = 0; }, { passive: true });
+      window.addEventListener("scroll", scheduleActiveNav, { passive: true });
+      window.addEventListener("resize", scheduleActiveNav, { passive: true });
+      updateActiveNav();
     })();
   </script>
 </body>

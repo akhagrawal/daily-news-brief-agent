@@ -94,9 +94,27 @@ def test_rss_source_parses_xml_and_strips_html() -> None:
     assert articles[0].provider == "rss"
 
 
-def test_demo_source_covers_all_six_configured_domains() -> None:
+def test_demo_source_covers_all_configured_domains_and_isolates_first_party_blogs() -> None:
     config: BriefConfig = load_brief_config()
-    assert len(config.domains) == 6
+    assert len(config.domains) == 10
+
+    first_party_names = {
+        "OpenAI News",
+        "Google DeepMind",
+        "Google AI Blog",
+        "AWS News Blog",
+        "Microsoft Azure Blog",
+        "NVIDIA Newsroom",
+        "Microsoft Official Blog",
+        "Cloudflare Blog",
+    }
+    blogs_domain = next(d for d in config.domains if d.id == "frontier_labs_tech_blogs")
+    assert blogs_domain.section_type == "first_party_blog"
+    assert {f.name for f in blogs_domain.rss_feeds} == first_party_names
+
+    for domain in config.domains:
+        if domain.section_type == "news":
+            assert first_party_names.isdisjoint({f.name for f in domain.rss_feeds})
 
     articles, providers = ingest_articles(config, demo=True)
     assert providers == [DemoNewsSource.name]
@@ -372,5 +390,82 @@ def test_macro_market_fetcher_parses_fred_csv_and_yahoo_closes() -> None:
     # Also verify optional fred_api_key JSON API path
     api_indicators = MacroMarketFetcher(fred_api_key="fred-key", client=client).fetch()
     assert any(ind.label == "Fed Funds" and ind.value == "4.14%" for ind in api_indicators)
+
+
+def test_rss_source_extracts_google_news_publisher_and_strips_suffix() -> None:
+    rss_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0">
+      <channel>
+        <title>Google News - Palo Alto Networks</title>
+        <item>
+          <title>Cortex XDR Launches Virtual Patching - SiliconANGLE</title>
+          <link>https://news.google.com/rss/articles/example-1</link>
+          <description>Virtual patching blocks NemesIIS exploitation.</description>
+          <pubDate>Mon, 14 Dec 2026 12:00:00 GMT</pubDate>
+          <source url="https://siliconangle.com">SiliconANGLE</source>
+        </item>
+      </channel>
+    </rss>"""
+
+    client = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, content=rss_xml)))
+    domain = DomainConfig(
+        id="palo_alto_networks_news",
+        name="Palo Alto Networks News",
+        short_label="Palo Alto Networks",
+        section_type="dedicated_topic",
+        rss_feeds=[
+            RSSFeedConfig(
+                name="Google News — Palo Alto Networks",
+                url="https://news.google.com/rss/search?q=PANW",
+            )
+        ],
+    )
+    articles = RSSNewsSource(client=client).fetch_domain(domain, lookback_hours=72, max_articles=5)
+    assert len(articles) == 1
+    assert articles[0].source_name == "SiliconANGLE"
+    assert articles[0].title == "Cortex XDR Launches Virtual Patching"
+
+
+def test_ingest_articles_respects_per_domain_lookback_and_required_keywords() -> None:
+    from unittest.mock import patch
+
+    from news_brief.models import RawArticle
+
+    domain = DomainConfig(
+        id="palo_alto_networks_news",
+        name="Palo Alto Networks News",
+        short_label="Palo Alto Networks",
+        section_type="dedicated_topic",
+        lookback_hours=72,
+        required_keywords=["palo alto", "panw", "unit 42"],
+        rss_feeds=[RSSFeedConfig(name="Yahoo Finance (PANW)", url="https://feeds.example.com/panw.xml")],
+    )
+    cfg = BriefConfig(domains=[domain])
+    cfg.sources.enable_gdelt = False
+
+    kept = RawArticle(
+        title="Palo Alto Networks Raises FY27 Guidance After CyberArk Close",
+        url="https://example.com/panw-guidance",
+        source_name="Yahoo Finance (PANW)",
+        domain_id=domain.id,
+        domain_name=domain.name,
+        provider="rss",
+    )
+    dropped = RawArticle(
+        title="Snowflake Named Top Enterprise Software Pick for 2027",
+        description="BTIG issued bullish software sector call.",
+        url="https://example.com/snowflake-top-pick",
+        source_name="Seeking Alpha (PANW)",
+        domain_id=domain.id,
+        domain_name=domain.name,
+        provider="rss",
+    )
+
+    with patch("news_brief.sources.rss.RSSNewsSource.fetch_domain", return_value=[kept, dropped]) as mock_rss:
+        articles, _ = ingest_articles(cfg)
+
+    assert mock_rss.call_args.kwargs["lookback_hours"] == 72
+    assert len(articles) == 1
+    assert articles[0].url == kept.url
 
 

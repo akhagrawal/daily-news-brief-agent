@@ -96,7 +96,12 @@ def _run_llm_judge(
         "You are an exacting Chief of Staff auditing a daily strategic intelligence brief "
         "prepared for a corporate strategist at a leading technology company. Grade it strictly "
         "on factual neutrality, multi-paragraph depth/specificity (without filler), cross-domain "
-        "synthesis quality, and business actionability. Provide specific, actionable prompt or "
+        "synthesis quality, and business actionability. Note that `Frontier Labs Tech Blogs` intentionally "
+        "isolates non-objective first-party vendor/lab announcements (do not penalize single-source "
+        "provenance there; instead judge whether marketing spin was stripped and vendor claims are "
+        "strictly attributed alongside concrete specs), and dedicated topic/city sections (`New York City News`, "
+        "`Toronto News`, `Palo Alto Networks News`) should be evaluated on deep-dive thoroughness, "
+        "neutrality, and specificity on their namesake topics. Provide specific, actionable prompt or "
         "source tuning suggestions."
     )
     try:

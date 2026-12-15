@@ -75,12 +75,26 @@ _OUTLET_FAMILIES = (
     "openai",
     "aws",
     "cloudflare",
+    "palo alto networks",
+    "new york times",
+    "cbs new york",
+    "global news",
+    "citynews",
+    "ctv news",
+    "cp24",
+)
+
+_OUTLET_ALIASES = (
+    ("unit 42", "palo alto networks"),
 )
 
 
 def canonical_outlet_name(source_name: str) -> str:
     """Normalize multi-feed publisher labels (e.g., 'CNBC Economy' -> 'cnbc') for corroboration."""
     cleaned = source_name.split(" - ", 1)[0].strip().lower()
+    for prefix, canonical in _OUTLET_ALIASES:
+        if cleaned == prefix or cleaned.startswith(f"{prefix} "):
+            return canonical
     for family in _OUTLET_FAMILIES:
         if cleaned == family or cleaned.startswith(f"{family} "):
             return family
@@ -287,6 +301,7 @@ class DomainBriefSection(BaseModel):
     domain_id: str
     domain_name: str
     short_label: str
+    section_type: Literal["news", "first_party_blog", "dedicated_topic"] = "news"
     bottom_line: str
     stories: list[EnrichedBriefStory]
 

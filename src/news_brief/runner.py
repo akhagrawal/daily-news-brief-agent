@@ -85,7 +85,8 @@ def run_daily_brief(
         "Stage 2/6: Deduplicating and clustering %d raw articles...",
         len(raw_articles),
     )
-    clusters = cluster_articles(raw_articles)
+    isolated_ids = {d.id for d in config.domains if d.section_type != "news"}
+    clusters = cluster_articles(raw_articles, isolated_domain_ids=isolated_ids)
     max_clusters_per_domain = max(8, config.brief.max_stories_per_domain_in_brief * 3)
     capped_clusters = []
     domain_counts: dict[str, int] = {}

@@ -104,27 +104,34 @@ def cluster_articles(
     articles: list[RawArticle],
     *,
     similarity_threshold: float = 0.20,
+    isolated_domain_ids: set[str] | frozenset[str] = frozenset(),
 ) -> list[StoryCluster]:
-    """Deduplicate identical URLs and group corroborating coverage across all ingested feeds."""
-    # Step 1: exact URL deduplication (keep richest content)
-    by_url: dict[str, RawArticle] = {}
+    """Deduplicate identical URLs and group corroborating coverage across ingested feeds."""
+    # Step 1: exact URL deduplication (keep richest content per bucket so isolated sections stay self-contained)
+    by_bucket_url: dict[tuple[str, str], RawArticle] = {}
     for article in articles:
-        norm = normalize_url(article.url)
-        existing = by_url.get(norm)
+        bucket = article.domain_id if article.domain_id in isolated_domain_ids else "__shared__"
+        key = (bucket, normalize_url(article.url))
+        existing = by_bucket_url.get(key)
         if existing is None or len(article.combined_text) > len(existing.combined_text):
-            by_url[norm] = article
+            by_bucket_url[key] = article
 
-    # Step 2: cluster overlapping events globally against each group's seed article
-    groups: list[list[RawArticle]] = []
-    for article in by_url.values():
+    # Step 2: cluster overlapping events within each bucket against each group's seed article
+    groups_by_bucket: dict[str, list[list[RawArticle]]] = {}
+    for (bucket, _), article in by_bucket_url.items():
+        bucket_groups = groups_by_bucket.setdefault(bucket, [])
         placed = False
-        for group in groups:
+        for group in bucket_groups:
             if _story_similarity(article, group[0]) >= similarity_threshold:
                 group.append(article)
                 placed = True
                 break
         if not placed:
-            groups.append([article])
+            bucket_groups.append([article])
+
+    groups: list[list[RawArticle]] = [
+        group for bucket_groups in groups_by_bucket.values() for group in bucket_groups
+    ]
 
     # Step 3: assign each group's initial domain by majority vote and sort per domain
     groups_by_domain: dict[str, tuple[str, list[list[RawArticle]]]] = {}

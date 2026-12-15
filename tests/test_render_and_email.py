@@ -70,6 +70,8 @@ def test_pdf_and_email_rendering(tmp_path: Path) -> None:
     email_plain = renderer.render_email_plain(brief, pdf_filename=pdf_path.name)
 
     assert "Macro &amp; Market Pulse" in brief_html
+    assert "First-Party Lab / Vendor Announcements" in brief_html
+    assert "First-Party" in brief_html
     assert "6,984.58" in brief_html
     assert "Macro &amp; Market Pulse" in email_html
     assert "4.14%" in email_html

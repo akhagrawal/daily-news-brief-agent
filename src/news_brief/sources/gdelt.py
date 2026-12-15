@@ -41,6 +41,13 @@ _DOMAIN_OUTLET_MAP = {
     "eetimes.com": "EE Times",
     "semiengineering.com": "Semiconductor Engineering",
     "tomshardware.com": "Tom's Hardware",
+    "paloaltonetworks.com": "Palo Alto Networks",
+    "unit42.paloaltonetworks.com": "Palo Alto Networks",
+    "gothamist.com": "Gothamist",
+    "thecity.nyc": "THE CITY",
+    "globalnews.ca": "Global News",
+    "ctvnews.ca": "CTV News",
+    "cp24.com": "CP24",
 }
 
 
@@ -82,7 +89,7 @@ class GDELTNewsSource:
         self,
         *,
         exclude_domains: list[str] | None = None,
-        timeout_seconds: float = 12.0,
+        timeout_seconds: float = 10.0,
         min_interval_seconds: float = 5.5,
         retry_wait_seconds: float = 6.0,
         max_retries: int = 1,

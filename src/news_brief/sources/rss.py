@@ -120,6 +120,17 @@ class RSSNewsSource:
                     if content_blocks and isinstance(content_blocks[0], dict)
                     else ""
                 )
+                source_name = feed_cfg.name
+                if "news.google.com/rss" in feed_cfg.url.lower():
+                    entry_source = entry.get("source")
+                    pub_title = ""
+                    if hasattr(entry_source, "get"):
+                        pub_title = str(entry_source.get("title") or "").strip()
+                    if pub_title:
+                        source_name = pub_title
+                        suffix = f" - {pub_title}"
+                        if title.endswith(suffix):
+                            title = title[: -len(suffix)].strip()
                 published_at = _parse_entry_time(entry)
 
                 article = RawArticle(
@@ -127,7 +138,7 @@ class RSSNewsSource:
                     description=summary[:1200],
                     content=content_text[:2000],
                     url=link,
-                    source_name=feed_cfg.name,
+                    source_name=source_name,
                     published_at=published_at,
                     domain_id=domain.id,
                     domain_name=domain.name,

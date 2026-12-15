@@ -308,6 +308,20 @@
       margin: 0 0 2pt 0;
     }
 
+    .domain-source-note {
+      display: inline-block;
+      font-size: 6.8pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #92400e;
+      background-color: #fef3c7;
+      border: 0.5pt solid #f59e0b;
+      border-radius: 2pt;
+      padding: 1pt 5pt;
+      margin-bottom: 3pt;
+    }
+
     .domain-bottom-line {
       font-size: 8.4pt;
       font-style: italic;
@@ -411,6 +425,12 @@
       background-color: #f8fafc;
       color: #64748b;
       border: 0.5pt solid #cbd5e1;
+    }
+
+    .badge-vendor {
+      background-color: #fef3c7;
+      color: #92400e;
+      border: 0.5pt solid #f59e0b;
     }
 
     .fact-list {
@@ -594,14 +614,17 @@
 
   <!-- Section 3: Domain Briefings -->
   <div class="section-header">
-    <div class="section-kicker">Section 03  •  Verified Factual Reporting by Domain</div>
-    <h2 class="section-title">Global Domain Briefings</h2>
+    <div class="section-kicker">Section 03  •  Verified Reporting &amp; Deep Dives</div>
+    <h2 class="section-title">Domain &amp; Topic Briefings</h2>
   </div>
 
   {% for section in brief.domain_sections %}
   <div class="domain-block">
     <div class="domain-header">
       <h3 class="domain-name">{{ section.domain_name }}</h3>
+      {% if section.section_type == "first_party_blog" %}
+      <div class="domain-source-note">First-Party Lab / Vendor Announcements · Non-Objective Source</div>
+      {% endif %}
       <p class="domain-bottom-line">Net Takeaway: {{ section.bottom_line }}</p>
     </div>
 
@@ -620,7 +643,9 @@
           <span class="badge badge-monitor">Monitor</span>
           {% endif %}
 
-          {% if story.verification_status == "CORROBORATED" %}
+          {% if section.section_type == "first_party_blog" %}
+          <span class="badge badge-vendor">First-Party</span>
+          {% elif story.verification_status == "CORROBORATED" %}
           <span class="badge badge-corroborated">Corroborated</span>
           {% else %}
           <span class="badge badge-single">Single Source</span>

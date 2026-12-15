@@ -59,6 +59,14 @@ class DemoBriefAnalyzer:
                 by_keyword["senate_grid"] = c
             elif "g7" in blob or "gallium" in blob:
                 by_keyword["g7_minerals"] = c
+            elif "ops agent" in blob or "finops" in blob:
+                by_keyword["aws_finops"] = c
+            elif "mta" in blob or "1.2b" in blob or "$1.2b" in blob:
+                by_keyword["nyc_mta"] = c
+            elif "toronto council" in blob or "six-storey" in blob:
+                by_keyword["toronto_zoning"] = c
+            elif "prisma airs" in blob or "palo alto networks" in blob:
+                by_keyword["panw_airs"] = c
 
         extracted: list[ExtractedFactStory] = []
 
@@ -251,6 +259,60 @@ class DemoBriefAnalyzer:
             ),
             impact="MEDIUM",
         )
+        _add(
+            "aws_finops",
+            neutral_headline="AWS Announces Ops Agent FinOps Public Preview for Automated Organization Cost Controls",
+            key_facts=[
+                "AWS stated on its official blog that the Ops Agent FinOps preview automates tagging remediation and GPU cluster right-sizing across AWS Organizations.",
+                "Amazon disclosed pricing at $0.08 per 1,000 analyzed resource records utilizing Bedrock Agents.",
+                "General availability is targeted for Q2 2027 according to AWS product guidance.",
+            ],
+            strategic_implication=(
+                "Illustrates AWS's shift from raw capacity pitches to first-party FinOps automation; "
+                "cloud procurement teams should benchmark AWS tooling against multi-cloud FinOps stacks."
+            ),
+            impact="MEDIUM",
+        )
+        _add(
+            "nyc_mta",
+            neutral_headline="MTA Approves $1.2B Subway Signal Modernization Across A, C, and F Lines",
+            key_facts=[
+                "New York's MTA finalized $1.2B in communications-based train control contracts across 18 Manhattan and Brooklyn stations.",
+                "Funding relies on central business district congestion tolling bonds with completion scheduled for Q4 2029.",
+                "Weekend service diversions along affected corridors begin in February 2027, raising peak-hour throughput 16% upon completion.",
+            ],
+            strategic_implication=(
+                "Significant multi-year infrastructure upgrade for NYC commuters and Manhattan employers, "
+                "accompanied by near-term weekend transit disruptions starting early 2027."
+            ),
+            impact="HIGH",
+        )
+        _add(
+            "toronto_zoning",
+            neutral_headline="Toronto Planning Committee Endorses Six-Storey Multiplex Zoning Along TTC Corridors",
+            key_facts=[
+                "Toronto City Council's Planning and Housing Committee endorsed by-law amendments permitting six-storey residential buildings as-of-right.",
+                "City staff estimated the change spans 410 km of streetcar corridors across downtown, East York, and Etobicoke.",
+                "The measure unlocks capacity for 38,000 mid-rise homes ahead of next week's full council vote.",
+            ],
+            strategic_implication=(
+                "Meaningful supply-side housing policy shift for Greater Toronto employers and residents if enacted by full City Council next week."
+            ),
+            impact="MEDIUM",
+        )
+        _add(
+            "panw_airs",
+            neutral_headline="Palo Alto Networks Integrates CyberArk Privilege Controls Into Prisma AIRS Guardrails",
+            key_facts=[
+                "Palo Alto Networks shipped non-human identity privilege enforcement inside Prisma AIRS alongside PAN-OS 11.2 advisories.",
+                "Joint CyberArk token telemetry feeds automated firewall policy enforcement across autonomous AI agent workflows.",
+                "Analysts noted sustained NGS ARR momentum while monitoring ongoing CyberArk integration amortization expenses.",
+            ],
+            strategic_implication=(
+                "Signals rapid technical convergence between enterprise AI runtime firewalls and machine-identity governance within Palo Alto Networks' platform roadmap."
+            ),
+            impact="HIGH",
+        )
 
         pass1 = Pass1ExtractionOutput(stories=extracted)
 
@@ -364,6 +426,22 @@ class DemoBriefAnalyzer:
                 DomainTakeaway(
                     domain_id="us_international_politics",
                     bottom_line="Bipartisan US grid-permitting momentum and G7 digital-trade commitments provide constructive structural support for long-term infrastructure expansion.",
+                ),
+                DomainTakeaway(
+                    domain_id="frontier_labs_tech_blogs",
+                    bottom_line="First-party cloud blogs emphasize automated FinOps governance and cost attribution as hyperscalers seek measurable ROI on enterprise AI clusters.",
+                ),
+                DomainTakeaway(
+                    domain_id="nyc_news",
+                    bottom_line="Congestion tolling revenue is underwriting long-term MTA subway signal modernization despite near-term weekend service disruptions.",
+                ),
+                DomainTakeaway(
+                    domain_id="toronto_news",
+                    bottom_line="City transit-corridor zoning reforms signal accelerated mid-rise housing policy across Toronto's arterial network.",
+                ),
+                DomainTakeaway(
+                    domain_id="palo_alto_networks_news",
+                    bottom_line="Palo Alto Networks is converging CyberArk machine-identity telemetry with Prisma AIRS runtime controls to defend enterprise AI agents.",
                 ),
             ],
             watchlist=[

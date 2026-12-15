@@ -91,13 +91,23 @@ def test_web_template_nests_persistent_mobile_categories_in_sticky_topbar() -> N
     assert "--topbar-height" in html
     assert "mobileJump" in html
 
+    assert len(brief.domain_sections) == 10
     mobile_nav_html = html[mobile_nav_start:mobile_nav_end]
+    toc_start = html.index('<aside class="toc-rail"')
+    toc_end = html.index("</aside>", toc_start)
+    toc_html = html[toc_start:toc_end]
+
     assert 'href="#snapshot"' in mobile_nav_html
     assert 'href="#connections"' in mobile_nav_html
     for section in brief.domain_sections:
         assert f'href="#domain-{section.domain_id}"' in mobile_nav_html
+        assert f'href="#domain-{section.domain_id}"' in toc_html
     if brief.watchlist:
         assert 'href="#watchlist"' in mobile_nav_html
+
+    assert "First-Party Lab / Vendor Blogs" in html
+    assert "First-Party Post" in html
+    assert "overflow-y: auto" in html
 
 
 def test_web_template_renders_macro_snapshot_conditionally() -> None:

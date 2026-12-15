@@ -140,3 +140,66 @@ def test_cluster_articles_corroborates_across_domains_and_dedups_outlet_families
     assert oracle_cluster.independent_outlet_count == 1
     assert oracle_cluster.is_corroborated is False
 
+
+def test_cluster_articles_isolates_dedicated_and_first_party_domains() -> None:
+    from news_brief.models import canonical_outlet_name
+
+    assert canonical_outlet_name("Unit 42 Threat Research") == "palo alto networks"
+
+    articles = [
+        # Same underlying URL + similar text in core news vs. first-party blog -> must stay isolated
+        RawArticle(
+            title="AWS Rolls Out Ops Agent FinOps Preview for Cost Attribution",
+            description="Amazon Web Services launched automated FinOps cost controls across AWS Organizations.",
+            url="https://aws.amazon.com/blogs/aws/ops-agent-finops/?utm_source=rss",
+            source_name="AWS News Blog",
+            domain_id="frontier_labs_tech_blogs",
+            domain_name="Frontier Labs Tech Blogs",
+            provider="rss",
+        ),
+        RawArticle(
+            title="AWS Rolls Out Ops Agent FinOps Preview for Enterprise Cost Attribution",
+            description="Independent analysis of AWS automated FinOps cost controls across cloud accounts.",
+            url="https://techcrunch.com/aws-ops-agent-finops",
+            source_name="TechCrunch",
+            domain_id="ai_cloud_compute",
+            domain_name="AI, Cloud & Compute Infrastructure",
+            provider="rss",
+        ),
+        RawArticle(
+            title="Palo Alto Networks Publishes PAN-OS 11.2 Security Advisory and Unit 42 Brief",
+            description="Advisory addresses PAN-OS signature validation vulnerability with patched maintenance release.",
+            url="https://security.paloaltonetworks.com/CVE-2026-0342",
+            source_name="Palo Alto Networks Security Advisories",
+            domain_id="palo_alto_networks_news",
+            domain_name="Palo Alto Networks News",
+            provider="rss",
+        ),
+        RawArticle(
+            title="Unit 42 Reports PAN-OS 11.2 Security Advisory Remediation Steps",
+            description="Unit 42 threat researchers detailed PAN-OS signature validation mitigation guidance.",
+            url="https://unit42.paloaltonetworks.com/pan-os-11-2-advisory",
+            source_name="Unit 42 Threat Research",
+            domain_id="palo_alto_networks_news",
+            domain_name="Palo Alto Networks News",
+            provider="rss",
+        ),
+    ]
+
+    clusters = cluster_articles(
+        articles,
+        isolated_domain_ids={"frontier_labs_tech_blogs", "palo_alto_networks_news"},
+    )
+    by_domain = {}
+    for c in clusters:
+        by_domain.setdefault(c.domain_id, []).append(c)
+
+    assert len(by_domain["frontier_labs_tech_blogs"]) == 1
+    assert len(by_domain["ai_cloud_compute"]) == 1
+    assert by_domain["frontier_labs_tech_blogs"][0].source_names == ["AWS News Blog"]
+    assert by_domain["ai_cloud_compute"][0].source_names == ["TechCrunch"]
+    # Unit 42 + PANW Security Advisories share canonical parent -> NOT falsely corroborated
+    panw_cluster = by_domain["palo_alto_networks_news"][0]
+    assert panw_cluster.independent_outlet_count == 1
+    assert panw_cluster.is_corroborated is False
+

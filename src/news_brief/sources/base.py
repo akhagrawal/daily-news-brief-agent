@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from typing import Protocol
+from urllib.parse import urlparse
 
 from news_brief.config import BriefConfig, DomainConfig
 from news_brief.models import RawArticle
@@ -95,22 +96,23 @@ def ingest_articles(
     for domain in config.domains:
         domain_articles: list[RawArticle] = []
         guardian_fetched: list[RawArticle] = []
+        domain_lookback = domain.lookback_hours or config.brief.lookback_hours
 
         if guardian_source is not None and domain.guardian_sections:
             guardian_fetched = guardian_source.fetch_domain(
                 domain,
-                lookback_hours=config.brief.lookback_hours,
+                lookback_hours=domain_lookback,
                 max_articles=config.brief.max_articles_per_domain,
             )
             if guardian_fetched:
                 domain_articles.extend(guardian_fetched)
                 providers_used.add(guardian_source.name)
 
-        if newsapi_source is not None:
+        if newsapi_source is not None and domain.newsapi_query.strip():
             try:
                 fetched = newsapi_source.fetch_domain(
                     domain,
-                    lookback_hours=config.brief.lookback_hours,
+                    lookback_hours=domain_lookback,
                     max_articles=config.brief.max_articles_per_domain,
                 )
                 if fetched:
@@ -136,7 +138,7 @@ def ingest_articles(
                 exclude_substrings = ("theguardian.com",) if guardian_fetched else ()
                 rss_fetched = rss_source.fetch_domain(
                     domain,
-                    lookback_hours=config.brief.lookback_hours,
+                    lookback_hours=domain_lookback,
                     max_articles=config.brief.max_articles_per_domain,
                     exclude_url_substrings=exclude_substrings,
                 )
@@ -149,12 +151,25 @@ def ingest_articles(
         if gdelt_source is not None and domain.gdelt_query:
             gdelt_fetched = gdelt_source.fetch_domain(
                 domain,
-                lookback_hours=config.brief.lookback_hours,
+                lookback_hours=domain_lookback,
                 max_articles=config.sources.gdelt_max_articles_per_domain,
             )
             if gdelt_fetched:
                 domain_articles.extend(gdelt_fetched)
                 providers_used.add(gdelt_source.name)
+
+        if domain.required_keywords:
+            kws = [kw.strip().lower() for kw in domain.required_keywords if kw.strip()]
+            if kws:
+                domain_articles = [
+                    art
+                    for art in domain_articles
+                    if any(
+                        kw
+                        in f"{art.title} {art.description} {art.content} {urlparse(art.url).netloc}".lower()
+                        for kw in kws
+                    )
+                ]
 
         logger.info(
             "Domain '%s': collected %d raw articles",

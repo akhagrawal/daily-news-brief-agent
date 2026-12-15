@@ -286,11 +286,104 @@ def _build_demo_articles() -> list[RawArticle]:
             domain_name="US & International Politics",
             provider="demo",
         ),
+        # --- 7. Frontier Labs Tech Blogs (Non-Objective First-Party) ---
+        RawArticle(
+            title="Introducing AWS Ops Agent FinOps Preview for Multi-Account Cost Attribution",
+            description=(
+                "AWS announced public preview availability for automated natural-language FinOps cost "
+                "allocation across AWS Organizations using Bedrock Agents."
+            ),
+            content=(
+                "AWS stated on its official blog that the preview automates tagging remediation and "
+                "idle GPU cluster right-sizing recommendations across linked accounts, charging $0.08 per "
+                "1,000 analyzed resource records with GA targeted for Q2 2027."
+            ),
+            url="https://example.com/blogs/aws-ops-agent-finops",
+            source_name="AWS News Blog",
+            published_at=now - timedelta(hours=8),
+            domain_id="frontier_labs_tech_blogs",
+            domain_name="Frontier Labs Tech Blogs",
+            provider="demo",
+        ),
+        # --- 8. New York City News ---
+        RawArticle(
+            title="MTA Begins $1.2B Signal Modernization Across Manhattan and Brooklyn Lettered Subway Lines",
+            description=(
+                "New York's Metropolitan Transportation Authority awarded communications-based train control "
+                "contracts covering 18 stations along the A, C, and F corridors."
+            ),
+            content=(
+                "MTA board documents approved Monday allocate $1.2 billion funded via central business "
+                "district tolling bonds to replace 1930s fixed-block relay interlocking by Q4 2029, "
+                "with weekend service diversions beginning in February 2027."
+            ),
+            url="https://example.com/news/nyc-mta-cbtc-signal-modernization",
+            source_name="THE CITY",
+            published_at=now - timedelta(hours=4),
+            domain_id="nyc_news",
+            domain_name="New York City News",
+            provider="demo",
+        ),
+        RawArticle(
+            title="MTA Approves $1.2B Subway Signal Overhaul Funded by Congestion Toll Bonds",
+            description=(
+                "Transit officials finalized signal upgrade contracts covering A/C/F subway segments "
+                "expected to raise peak-hour train throughput by 16% upon completion."
+            ),
+            content=(
+                "Gothamist confirmed the MTA board vote directs $1.2B toward automated CBTC signaling across "
+                "18 Manhattan and Brooklyn stations with phased overnight work starting early 2027."
+            ),
+            url="https://example.com/news/gothamist-mta-signal-overhaul",
+            source_name="Gothamist",
+            published_at=now - timedelta(hours=3),
+            domain_id="nyc_news",
+            domain_name="New York City News",
+            provider="demo",
+        ),
+        # --- 9. Toronto News ---
+        RawArticle(
+            title="Toronto Council Advances Transit-Corridor Zoning Update Permitting Six-Storey Multiplexes",
+            description=(
+                "Toronto City Council Planning and Housing Committee endorsed by-law amendments allowing "
+                "up to six-storey residential buildings as-of-right along major TTC streetcar corridors."
+            ),
+            content=(
+                "City staff reports estimate the zoning update covers 410 kilometers of arterial roads "
+                "across downtown, East York, and Etobicoke and unlocks capacity for 38,000 mid-rise units "
+                "ahead of next week's full council vote."
+            ),
+            url="https://example.com/news/toronto-corridor-zoning-six-storey",
+            source_name="CityNews Toronto",
+            published_at=now - timedelta(hours=5),
+            domain_id="toronto_news",
+            domain_name="Toronto News",
+            provider="demo",
+        ),
+        # --- 10. Palo Alto Networks News ---
+        RawArticle(
+            title="Palo Alto Networks Expands Prisma AIRS AI Runtime Guardrails Following CyberArk Integration",
+            description=(
+                "Palo Alto Networks shipped integrated non-human identity privilege enforcement inside "
+                "Prisma AIRS alongside PAN-OS 11.2 security advisories for enterprise customers."
+            ),
+            content=(
+                "Company product briefings confirmed joint CyberArk privileged-token telemetry now feeds "
+                "automated agentic firewall rules inside Prisma AIRS, while analysts noted strong NGS ARR "
+                "retention despite near-term integration amortization costs."
+            ),
+            url="https://example.com/news/panw-prisma-airs-cyberark",
+            source_name="SiliconANGLE (PANW)",
+            published_at=now - timedelta(hours=4),
+            domain_id="palo_alto_networks_news",
+            domain_name="Palo Alto Networks News",
+            provider="demo",
+        ),
     ]
 
 
 class DemoNewsSource:
-    """Offline fixture provider covering all 6 strategic domains."""
+    """Offline fixture provider covering all configured strategic and dedicated domains."""
 
     name = "Demo Fixture Dataset"
 

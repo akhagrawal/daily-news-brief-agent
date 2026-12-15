@@ -20,16 +20,28 @@ from news_brief.sources.base import ingest_articles
 
 
 class _FakeGeminiModels:
-    def __init__(self, pass1_out: Pass1ExtractionOutput, pass2_out: Pass2SynthesisOutput) -> None:
+    def __init__(
+        self,
+        pass1_core_out: Pass1ExtractionOutput,
+        pass2_out: Pass2SynthesisOutput,
+        pass1_dedicated_out: Pass1ExtractionOutput | None = None,
+    ) -> None:
         self.calls: list[dict[str, object]] = []
-        self._pass1 = pass1_out
+        self._pass1_core = pass1_core_out
+        self._pass1_dedicated = pass1_dedicated_out or Pass1ExtractionOutput(stories=[])
         self._pass2 = pass2_out
 
     def generate_content(self, *, model: str, contents: str, config: object) -> SimpleNamespace:
         self.calls.append({"model": model, "contents": contents, "config": config})
         schema = getattr(config, "response_schema", None)
+        sys_inst = str(getattr(config, "system_instruction", ""))
         if schema is Pass1ExtractionOutput:
-            return SimpleNamespace(parsed=self._pass1, text=self._pass1.model_dump_json())
+            out = (
+                self._pass1_dedicated
+                if "NO CROSS-DOMAIN RECLASSIFICATION" in sys_inst
+                else self._pass1_core
+            )
+            return SimpleNamespace(parsed=out, text=out.model_dump_json())
         if schema is Pass2SynthesisOutput:
             return SimpleNamespace(parsed=self._pass2, text=self._pass2.model_dump_json())
         raise AssertionError(f"Unexpected schema: {schema}")
@@ -37,13 +49,15 @@ class _FakeGeminiModels:
 
 def test_gemini_analyzer_runs_two_passes_and_preserves_verified_urls() -> None:
     config = load_brief_config()
+    isolated_ids = {d.id for d in config.domains if d.section_type != "news"}
     articles, providers = ingest_articles(config, demo=True)
-    clusters = cluster_articles(articles)
+    clusters = cluster_articles(articles, isolated_domain_ids=isolated_ids)
 
-    first_cluster = next(c for c in clusters if c.is_corroborated)
-    second_cluster = next(c for c in clusters if not c.is_corroborated)
+    first_cluster = next(c for c in clusters if c.is_corroborated and c.domain_id not in isolated_ids)
+    second_cluster = next(c for c in clusters if not c.is_corroborated and c.domain_id not in isolated_ids)
+    blog_cluster = next(c for c in clusters if c.domain_id == "frontier_labs_tech_blogs")
 
-    pass1_out = Pass1ExtractionOutput(
+    pass1_core = Pass1ExtractionOutput(
         stories=[
             ExtractedFactStory(
                 cluster_id=first_cluster.cluster_id,
@@ -76,6 +90,25 @@ def test_gemini_analyzer_runs_two_passes_and_preserves_verified_urls() -> None:
             ),
         ]
     )
+    pass1_dedicated = Pass1ExtractionOutput(
+        stories=[
+            ExtractedFactStory(
+                cluster_id=blog_cluster.cluster_id,
+                # Attempted cross-domain drift -> must remain locked to frontier_labs_tech_blogs!
+                domain_id="ai_cloud_compute",
+                neutral_headline="AWS First-Party Blog Post",
+                key_facts=["AWS stated preview availability.", "Pricing listed at $0.08 per 1,000 records."],
+                detailed_analysis=[
+                    "Paragraph 1 describes the AWS blog product preview announcement.",
+                    "Paragraph 2 summarizes AWS pricing and Bedrock Agents mechanics.",
+                    "Paragraph 3 evaluates enterprise cloud procurement context.",
+                ],
+                strategic_implication="Benchmark AWS tooling against multi-cloud FinOps stacks.",
+                impact="MEDIUM",
+                verification_status="SINGLE_SOURCE",
+            ),
+        ]
+    )
     pass2_out = Pass2SynthesisOutput(
         executive_snapshot=[
             "Bullet one summarizing shift.",
@@ -95,6 +128,7 @@ def test_gemini_analyzer_runs_two_passes_and_preserves_verified_urls() -> None:
         domain_takeaways=[
             DomainTakeaway(domain_id=first_cluster.domain_id, bottom_line="Net takeaway 1."),
             DomainTakeaway(domain_id=second_cluster.domain_id, bottom_line="Net takeaway 2."),
+            DomainTakeaway(domain_id="frontier_labs_tech_blogs", bottom_line="Vendor FinOps pitch."),
         ],
         watchlist=[
             WatchlistItem(
@@ -112,7 +146,7 @@ def test_gemini_analyzer_runs_two_passes_and_preserves_verified_urls() -> None:
         ],
     )
 
-    fake_models = _FakeGeminiModels(pass1_out, pass2_out)
+    fake_models = _FakeGeminiModels(pass1_core, pass2_out, pass1_dedicated)
     fake_client = SimpleNamespace(models=fake_models)
 
     analyzer = GeminiBriefAnalyzer(
@@ -130,25 +164,36 @@ def test_gemini_analyzer_runs_two_passes_and_preserves_verified_urls() -> None:
         brief_date="2026-12-06",
     )
 
-    assert len(fake_models.calls) == 2
+    # 2 Pass 1 batches (Core + Dedicated) + 1 Pass 2 synthesis
+    assert len(fake_models.calls) == 3
     assert fake_models.calls[0]["model"] == "gemini-2.5-flash"
-    assert fake_models.calls[1]["model"] == "gemini-2.5-pro"
+    assert fake_models.calls[1]["model"] == "gemini-2.5-flash"
+    assert fake_models.calls[2]["model"] == "gemini-2.5-pro"
+
+    assert '"ai_cloud_compute"' in str(fake_models.calls[0]["contents"])
+    assert '"frontier_labs_tech_blogs"' not in str(fake_models.calls[0]["contents"])
+    assert '"frontier_labs_tech_blogs"' in str(fake_models.calls[1]["contents"])
+    assert '"ai_cloud_compute"' not in str(fake_models.calls[1]["contents"])
 
     all_stories = [s for sec in brief.domain_sections for s in sec.stories]
     story_one = next(s for s in all_stories if s.cluster_id == first_cluster.cluster_id)
     story_two = next(s for s in all_stories if s.cluster_id == second_cluster.cluster_id)
+    blog_story = next(s for s in all_stories if s.cluster_id == blog_cluster.cluster_id)
 
     # Corroboration and exact source URLs are deterministically grounded in clusters
     assert story_one.verification_status == "CORROBORATED"
     assert len(story_one.sources) >= 2
     assert story_two.verification_status == "SINGLE_SOURCE"
     assert len(story_two.sources) == 1
+    # Isolated domain cannot be reclassified out
+    assert blog_story.domain_id == "frontier_labs_tech_blogs"
 
 
-def test_demo_analyzer_produces_complete_six_domain_brief() -> None:
+def test_demo_analyzer_produces_complete_ten_domain_brief() -> None:
     config = load_brief_config()
+    isolated_ids = {d.id for d in config.domains if d.section_type != "news"}
     articles, providers = ingest_articles(config, demo=True)
-    clusters = cluster_articles(articles)
+    clusters = cluster_articles(articles, isolated_domain_ids=isolated_ids)
 
     brief = DemoBriefAnalyzer().analyze(
         config=config,
@@ -158,22 +203,30 @@ def test_demo_analyzer_produces_complete_six_domain_brief() -> None:
         brief_date="2026-12-06",
     )
 
-    assert len(brief.domain_sections) == 6
+    assert len(brief.domain_sections) == 10
+    section_types = {sec.domain_id: sec.section_type for sec in brief.domain_sections}
+    assert section_types["frontier_labs_tech_blogs"] == "first_party_blog"
+    assert section_types["nyc_news"] == "dedicated_topic"
+    assert section_types["toronto_news"] == "dedicated_topic"
+    assert section_types["palo_alto_networks_news"] == "dedicated_topic"
+    assert section_types["ai_cloud_compute"] == "news"
     assert len(brief.executive_snapshot) >= 3
     assert len(brief.cross_domain_connections) >= 3
-    assert brief.metadata.corroborated_story_count == 3
-    assert brief.metadata.total_stories_published == 11
+    assert brief.metadata.corroborated_story_count == 4
+    assert brief.metadata.total_stories_published == 15
 
 
 def test_gemini_analyzer_reclassifies_domain_and_includes_rigor_prompts() -> None:
     config = load_brief_config()
+    isolated_ids = {d.id for d in config.domains if d.section_type != "news"}
     articles, providers = ingest_articles(config, demo=True)
-    clusters = cluster_articles(articles)
+    clusters = cluster_articles(articles, isolated_domain_ids=isolated_ids)
 
     geo_cluster = next(c for c in clusters if c.domain_id == "geopolitics_trade_regulation")
     ai_cluster = next(c for c in clusters if c.domain_id == "ai_cloud_compute")
+    panw_cluster = next(c for c in clusters if c.domain_id == "palo_alto_networks_news")
 
-    pass1_out = Pass1ExtractionOutput(
+    pass1_core = Pass1ExtractionOutput(
         stories=[
             ExtractedFactStory(
                 cluster_id=geo_cluster.cluster_id,
@@ -192,8 +245,8 @@ def test_gemini_analyzer_reclassifies_domain_and_includes_rigor_prompts() -> Non
             ),
             ExtractedFactStory(
                 cluster_id=ai_cluster.cluster_id,
-                # Invalid domain_id -> must fall back safely to ai_cluster.domain_id
-                domain_id="nonexistent_domain",
+                # Attempting to reclassify news -> isolated domain OR nonexistent must fall back safely
+                domain_id="frontier_labs_tech_blogs",
                 neutral_headline="Fallback Domain Story",
                 key_facts=["Fact 3 with attribution.", "Fact 4 with metric."],
                 detailed_analysis=[
@@ -203,6 +256,24 @@ def test_gemini_analyzer_reclassifies_domain_and_includes_rigor_prompts() -> Non
                 ],
                 strategic_implication="Lock in long-term baseload contracts.",
                 impact="MEDIUM",
+                verification_status="SINGLE_SOURCE",
+            ),
+        ]
+    )
+    pass1_dedicated = Pass1ExtractionOutput(
+        stories=[
+            ExtractedFactStory(
+                cluster_id=panw_cluster.cluster_id,
+                domain_id="palo_alto_networks_news",
+                neutral_headline="Palo Alto Networks Deep Dive Story",
+                key_facts=["PANW fact 1.", "PANW fact 2."],
+                detailed_analysis=[
+                    "Paragraph 1 covers PANW Prisma AIRS release details.",
+                    "Paragraph 2 explains CyberArk non-human identity integration.",
+                    "Paragraph 3 evaluates enterprise security roadmap impact.",
+                ],
+                strategic_implication="Evaluate PANW AI runtime controls.",
+                impact="HIGH",
                 verification_status="SINGLE_SOURCE",
             ),
         ]
@@ -232,6 +303,7 @@ def test_gemini_analyzer_reclassifies_domain_and_includes_rigor_prompts() -> Non
         domain_takeaways=[
             DomainTakeaway(domain_id="macro_markets_ma", bottom_line="Higher credit scrutiny."),
             DomainTakeaway(domain_id="ai_cloud_compute", bottom_line="Power procurement leads."),
+            DomainTakeaway(domain_id="palo_alto_networks_news", bottom_line="AI runtime security focus."),
         ],
         watchlist=[
             WatchlistItem(
@@ -249,7 +321,7 @@ def test_gemini_analyzer_reclassifies_domain_and_includes_rigor_prompts() -> Non
         ],
     )
 
-    fake_models = _FakeGeminiModels(pass1_out, pass2_out)
+    fake_models = _FakeGeminiModels(pass1_core, pass2_out, pass1_dedicated)
     fake_client = SimpleNamespace(models=fake_models)
     analyzer = GeminiBriefAnalyzer(
         api_key="test-key",
@@ -294,12 +366,15 @@ def test_gemini_analyzer_reclassifies_domain_and_includes_rigor_prompts() -> Non
     assert sections_by_id["macro_markets_ma"].stories[0].domain_id == "macro_markets_ma"
     assert sections_by_id["ai_cloud_compute"].stories[0].neutral_headline == "Fallback Domain Story"
     assert sections_by_id["ai_cloud_compute"].stories[0].domain_id == "ai_cloud_compute"
+    assert sections_by_id["palo_alto_networks_news"].section_type == "dedicated_topic"
     assert brief.macro_snapshot == sample_macro
 
-    pass1_call = fake_models.calls[0]
-    pass2_call = fake_models.calls[1]
-    assert "CONFIGURED DOMAINS:" in str(pass1_call["contents"])
-    assert "OVERRIDE FEED DRIFT" in str(pass1_call["config"].system_instruction)
+    pass1_core_call = fake_models.calls[0]
+    pass1_ded_call = fake_models.calls[1]
+    pass2_call = fake_models.calls[2]
+    assert "CONFIGURED DOMAINS:" in str(pass1_core_call["contents"])
+    assert "OVERRIDE FEED DRIFT" in str(pass1_core_call["config"].system_instruction)
+    assert "NO CROSS-DOMAIN RECLASSIFICATION" in str(pass1_ded_call["config"].system_instruction)
     assert "MACRO & MARKET CONTEXT" in str(pass2_call["contents"])
     assert "4.88%" in str(pass2_call["contents"])
     assert '"domain_name": "Macroeconomics, Markets & M&A"' in str(pass2_call["contents"])

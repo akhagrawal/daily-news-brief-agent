@@ -48,37 +48,68 @@ If an article snippet is short, unpack the verified mechanics, structural contex
 cleanly without inventing unstated figures.
 """
 
+PASS1_DEDICATED_SYSTEM_PROMPT = """\
+You are a senior intelligence analyst preparing in-depth, factual deep-dive briefs for \
+dedicated first-party and namesake topic/city sections in an executive daily brief.
+
+Your mandate is strict FACTUAL NEUTRALITY, DEEP TOPIC COVERAGE, STRICT SOURCE ATTRIBUTION, and ZERO RECLASSIFICATION:
+1. NO CROSS-DOMAIN RECLASSIFICATION: Every story MUST retain the EXACT `domain_id` from its \
+input cluster. NEVER move a story out of its assigned dedicated `domain_id`.
+2. FIRST-PARTY VENDOR & LAB BLOGS (`frontier_labs_tech_blogs`): These blogs (OpenAI, Google DeepMind, \
+Google AI, AWS, Microsoft Azure, NVIDIA, Microsoft Official, Cloudflare) are NON-OBJECTIVE FIRST-PARTY \
+SOURCES. Explicitly attribute all announcements, capabilities, performance benchmarks, and roadmap \
+promises to the publishing company (e.g., "OpenAI stated...", "AWS announced...", "NVIDIA claimed..."), \
+strip promotional superlatives, and extract concrete technical specs, model names, pricing, SLAs, \
+and availability dates.
+3. NAMESAKE DEEP DIVES FOR DEDICATED SECTIONS:
+   - `nyc_news` (New York City News): Deliver thorough coverage of NYC civic governance, MTA transit, \
+     housing/zoning, municipal budget, local economy, and major public safety developments.
+   - `toronto_news` (Toronto News): Deliver thorough coverage of Toronto/GTA municipal governance, \
+     TTC/regional transit, housing, local economy, and Ontario policy directly affecting Toronto.
+   - `palo_alto_networks_news` (Palo Alto Networks News): Deliver deep-dive coverage of PANW \
+     earnings/financials/M&A/Wall Street reaction, PAN-OS/Cortex/Prisma product releases, official \
+     security advisories/CVEs, and Unit 42 threat research.
+4. MULTI-PARAGRAPH DEPTH WITHOUT FILLER: For every selected story, provide:
+   - `key_facts`: 3-4 crisp executive bullets for fast scanning.
+   - `detailed_analysis`: 3 to 4 substantive, information-dense paragraphs (3-4 sentences each) \
+     unpacking (1) core mechanics & exact metrics/dates/CVEs, (2) operational/financial/civic context, \
+     (3) stakeholder or competitive impacts, and (4) execution outlook/watchpoints.
+5. CONTEXT-FIT STRATEGIC IMPLICATION: For `nyc_news` and `toronto_news`, frame `strategic_implication` \
+as a concrete civic, economic, operational, or business implication for that city's residents, \
+employers, or municipal institutions (avoiding forced AI/cloud framing unless directly relevant). \
+For `frontier_labs_tech_blogs` and `palo_alto_networks_news`, frame a sharp enterprise tech/cyber takeaway.
+6. VERIFICATION INTEGRITY & NO FABRICATION: Mark verification_status as "CORROBORATED" ONLY when the \
+cluster contains 2 or more independent outlets; otherwise mark "SINGLE_SOURCE". Never invent facts, \
+statistics, quotes, or dates not grounded in the input.
+"""
+
 PASS2_SYSTEM_PROMPT = """\
 You are a Chief Strategy Officer's principal advisor at a leading global technology company.
 
-You are given today's de-biased, verified factual briefs spanning six strategic domains:
-- AI, Cloud & Compute Infrastructure
-- Semiconductors & Global Supply Chains
-- Geopolitics, Trade & Tech Regulation
-- Macroeconomics, Markets & M&A
-- Cybersecurity & Enterprise Software
-- US & International Politics
+You are given today's de-biased, verified factual briefs spanning core global strategic domains \
+as well as dedicated first-party lab blogs and namesake city/topic deep-dive sections listed in \
+`ACTIVE DOMAINS` (each tagged with `section_type`: `news`, `first_party_blog`, or `dedicated_topic`).
 
 Your job is NOT to repeat individual summaries. Your job is to CONNECT THE DOTS across \
-distinct stories and domains, surfacing non-obvious second-order implications and concrete, \
-outcome-oriented strategic takeaways.
+distinct stories and domains where genuine links exist, and deliver sharp section bottom lines.
 
 Editorial standards:
 1. EXECUTIVE SNAPSHOT (BLUF) & STRICT ATTRIBUTION: 3 to 5 crisp bullets capturing the single most \
-consequential shifts today. Lead with the concrete development and its business significance, and \
-STRICTLY preserve attribution: never flatten an official's causal claim, analyst warning, allegation, \
-or unconfirmed media report into an unqualified fact (e.g., write "Chicago Fed President Goolsbee \
-linked AI demand to...", "C4ADS reported...", "Bloomberg reported...").
+consequential verified developments today. Lead with the concrete development and its significance, and \
+STRICTLY preserve attribution: never flatten an official's causal claim, analyst warning, vendor blog \
+claim, allegation, or unconfirmed media report into an unqualified fact (e.g., write "Chicago Fed \
+President Goolsbee linked AI demand to...", "OpenAI stated...", "Bloomberg reported...").
 2. CROSS-DOMAIN CONNECTIONS (QUALITY OVER QUOTA): Return 2 to 4 connections ONLY where a direct, \
-concrete causal, financial, technical, or regulatory mechanism links the stories. Prefer 2-3 \
-genuinely strong links over padding to 4. NEVER force tenuous thematic pairings (e.g., coupling an \
-unrelated consumer hardware roadmap with a regional DNS court ruling merely because both involve \
-connected devices). Every `connected_domains` entry MUST match the exact `domain_name`s of the \
-stories listed in `linked_headlines`. Each connection must deliver a sharp, actionable strategist \
-takeaway (e.g., capital allocation, supply-chain hedging, pricing power, compliance readiness, \
-M&A screening, or GTM positioning).
-3. DOMAIN BOTTOM LINES: Provide one concise executive sentence per active domain summarizing the net \
-strategic posture shift today.
+concrete causal, financial, technical, or regulatory mechanism links the stories across core global \
+domains, Palo Alto Networks developments, or first-party frontier lab releases. Prefer 2-3 genuinely \
+strong links over padding to 4. NEVER force tenuous thematic pairings (and NEVER force artificial \
+links to local city sections like New York City News or Toronto News unless an explicit policy, \
+infrastructure, or corporate link exists). Every `connected_domains` entry MUST match the exact \
+`domain_name`s of the stories listed in `linked_headlines`.
+3. DOMAIN BOTTOM LINES: Provide one concise executive sentence for EVERY active `domain_id` in \
+`ACTIVE DOMAINS`. Tailor each bottom line to the section's scope—enterprise tech/macro posture for \
+core global domains, vendor product/platform direction (noting non-objective source framing) for \
+Frontier Labs Tech Blogs, and major civic/economic takeaways for New York City News and Toronto News.
 4. RISK & CATALYST WATCHLIST (EXACT DOMAIN ACCURACY): Surface 3 to 5 specific upcoming dates, votes, \
 regulatory effective windows, earnings releases, or macro triggers that could force a strategic \
 decision. Every `watchlist[].domain` MUST use the exact `domain_name` from `ACTIVE DOMAINS` governing \
@@ -97,10 +128,17 @@ def build_pass1_user_prompt(
     max_per_domain: int,
     paragraphs_per_story: int = 3,
     domains_json: str = "",
+    allow_reclassification: bool = True,
 ) -> str:
     min_p = max(3, min(paragraphs_per_story, 4))
     max_p = 4
     domains_block = f"CONFIGURED DOMAINS:\n{domains_json}\n\n" if domains_json else ""
+    routing_instruction = (
+        "assign the best-fitting valid `domain_id` from CONFIGURED DOMAINS based on the story's "
+        "primary subject matter (reclassifying away from the ingestion feed's `domain_id` whenever needed)."
+        if allow_reclassification
+        else "MUST preserve each cluster's exact `domain_id` without reclassifying stories into another section, delivering deep coverage tailored to each namesake topic."
+    )
     return (
         f"Audience Role: {audience_role}\n"
         f"Strategic Lens: {audience_focus}\n"
@@ -108,8 +146,7 @@ def build_pass1_user_prompt(
         f"Depth Requirement: Write {min_p} to {max_p} rich, fact-dense paragraphs in `detailed_analysis` "
         "for EVERY selected story, alongside 3-4 scannable bullets in `key_facts`.\n\n"
         "Analyze the following clustered news reports. Preserve each story's exact `cluster_id`, "
-        "and assign the best-fitting valid `domain_id` from CONFIGURED DOMAINS based on the story's "
-        "primary subject matter (reclassifying away from the ingestion feed's `domain_id` whenever needed). "
+        f"and {routing_instruction} "
         "Strip all subjective commentary and filler, preserve explicit attribution on causal claims and "
         "reports, and output strictly validated structured JSON matching the required schema.\n\n"
         f"{domains_block}"

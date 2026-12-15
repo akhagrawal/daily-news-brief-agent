@@ -13,6 +13,7 @@ from google.genai import types
 from pydantic import BaseModel
 
 from news_brief.agent.prompts import (
+    PASS1_DEDICATED_SYSTEM_PROMPT,
     PASS1_SYSTEM_PROMPT,
     PASS2_SYSTEM_PROMPT,
     build_pass1_user_prompt,
@@ -78,7 +79,8 @@ def assemble_daily_brief(
     """Combine Pass 1 facts, Pass 2 strategic synthesis, and verified source URLs into a DailyBrief."""
     cluster_map = {c.cluster_id: c for c in clusters}
     takeaway_map = {t.domain_id: t.bottom_line for t in pass2.domain_takeaways}
-    valid_domain_ids = {d.id for d in config.domains}
+    domain_cfg_map = {d.id: d for d in config.domains}
+    shared_news_ids = {d.id for d in config.domains if d.section_type == "news"}
 
     stories_by_domain: dict[str, list[EnrichedBriefStory]] = {}
 
@@ -88,7 +90,13 @@ def assemble_daily_brief(
             logger.warning("Skipping extracted story with unknown cluster_id=%s", item.cluster_id)
             continue
 
-        resolved_domain_id = item.domain_id if item.domain_id in valid_domain_ids else cluster.domain_id
+        cluster_cfg = domain_cfg_map.get(cluster.domain_id)
+        if cluster_cfg is not None and cluster_cfg.section_type != "news":
+            resolved_domain_id = cluster.domain_id
+        elif item.domain_id in shared_news_ids:
+            resolved_domain_id = item.domain_id
+        else:
+            resolved_domain_id = cluster.domain_id
 
         # Deterministically enforce source citations & corroboration from actual ingested clusters
         seen_urls: set[str] = set()
@@ -136,6 +144,7 @@ def assemble_daily_brief(
                 domain_id=domain_cfg.id,
                 domain_name=domain_cfg.name,
                 short_label=domain_cfg.short_label,
+                section_type=domain_cfg.section_type,
                 bottom_line=takeaway_map.get(
                     domain_cfg.id,
                     capped[0].strategic_implication,
@@ -264,46 +273,115 @@ class GeminiBriefAnalyzer:
         if not clusters:
             raise ValueError("Cannot generate a brief with zero story clusters.")
 
-        # Pass 1: Fact extraction & editorial neutralization
+        # Pass 1: Fact extraction & editorial neutralization (split cleanly into Core News vs. Dedicated batches)
         logger.info(
             "Pass 1 (%s): Extracting neutral facts & %d-paragraph deep briefs from %d story clusters...",
             self.fact_model,
             config.brief.paragraphs_per_story,
             len(clusters),
         )
-        all_domains_payload = [
-            {"domain_id": d.id, "domain_name": d.name, "short_label": d.short_label}
+        domain_cfg_map = {d.id: d for d in config.domains}
+        shared_news_ids = {d.id for d in config.domains if d.section_type == "news"}
+        isolated_ids = {d.id for d in config.domains if d.section_type != "news"}
+
+        core_domains_payload = [
+            {
+                "domain_id": d.id,
+                "domain_name": d.name,
+                "short_label": d.short_label,
+                "section_type": d.section_type,
+            }
             for d in config.domains
+            if d.section_type == "news"
         ]
-        pass1_prompt = build_pass1_user_prompt(
-            clusters_json=_serialize_clusters(clusters),
-            audience_role=config.brief.audience_role,
-            audience_focus=config.brief.audience_focus,
-            max_per_domain=config.brief.max_stories_per_domain_in_brief,
-            paragraphs_per_story=config.brief.paragraphs_per_story,
-            domains_json=json.dumps(all_domains_payload, indent=2),
-        )
-        pass1 = self._call_structured(
-            model=self.fact_model,
-            system_instruction=PASS1_SYSTEM_PROMPT,
-            user_prompt=pass1_prompt,
-            schema=Pass1ExtractionOutput,
-        )
+        dedicated_domains_payload = [
+            {
+                "domain_id": d.id,
+                "domain_name": d.name,
+                "short_label": d.short_label,
+                "section_type": d.section_type,
+            }
+            for d in config.domains
+            if d.section_type != "news"
+        ]
+
+        core_clusters = [c for c in clusters if c.domain_id not in isolated_ids]
+        dedicated_clusters = [c for c in clusters if c.domain_id in isolated_ids]
+
+        extracted_stories = []
+        if core_clusters:
+            core_domains_for_prompt = core_domains_payload or [
+                {
+                    "domain_id": d.id,
+                    "domain_name": d.name,
+                    "short_label": d.short_label,
+                    "section_type": d.section_type,
+                }
+                for d in config.domains
+            ]
+            pass1_core_prompt = build_pass1_user_prompt(
+                clusters_json=_serialize_clusters(core_clusters),
+                audience_role=config.brief.audience_role,
+                audience_focus=config.brief.audience_focus,
+                max_per_domain=config.brief.max_stories_per_domain_in_brief,
+                paragraphs_per_story=config.brief.paragraphs_per_story,
+                domains_json=json.dumps(core_domains_for_prompt, indent=2),
+                allow_reclassification=True,
+            )
+            core_out = self._call_structured(
+                model=self.fact_model,
+                system_instruction=PASS1_SYSTEM_PROMPT,
+                user_prompt=pass1_core_prompt,
+                schema=Pass1ExtractionOutput,
+            )
+            extracted_stories.extend(core_out.stories)
+
+        if dedicated_clusters:
+            logger.info(
+                "Pass 1 Dedicated Batch (%s): Deep-dive extraction across %d dedicated/first-party clusters...",
+                self.fact_model,
+                len(dedicated_clusters),
+            )
+            pass1_dedicated_prompt = build_pass1_user_prompt(
+                clusters_json=_serialize_clusters(dedicated_clusters),
+                audience_role=config.brief.audience_role,
+                audience_focus=config.brief.audience_focus,
+                max_per_domain=config.brief.max_stories_per_domain_in_brief,
+                paragraphs_per_story=config.brief.paragraphs_per_story,
+                domains_json=json.dumps(dedicated_domains_payload, indent=2),
+                allow_reclassification=False,
+            )
+            dedicated_out = self._call_structured(
+                model=self.fact_model,
+                system_instruction=PASS1_DEDICATED_SYSTEM_PROMPT,
+                user_prompt=pass1_dedicated_prompt,
+                schema=Pass1ExtractionOutput,
+            )
+            extracted_stories.extend(dedicated_out.stories)
+
+        pass1 = Pass1ExtractionOutput(stories=extracted_stories)
 
         # Pass 2: Cross-article strategic synthesis
         cluster_map = {c.cluster_id: c for c in clusters}
-        domain_map = {d.id: d.name for d in config.domains}
         pass2_stories_payload: list[dict[str, object]] = []
         active_domain_ids: set[str] = set()
         for story in pass1.stories:
             cluster = cluster_map.get(story.cluster_id)
             if cluster is None:
                 continue
-            resolved_domain_id = story.domain_id if story.domain_id in domain_map else cluster.domain_id
+            cluster_cfg = domain_cfg_map.get(cluster.domain_id)
+            if cluster_cfg is not None and cluster_cfg.section_type != "news":
+                resolved_domain_id = cluster.domain_id
+            elif story.domain_id in shared_news_ids:
+                resolved_domain_id = story.domain_id
+            else:
+                resolved_domain_id = cluster.domain_id
             active_domain_ids.add(resolved_domain_id)
+            resolved_cfg = domain_cfg_map.get(resolved_domain_id)
             item_dict = story.model_dump()
             item_dict["domain_id"] = resolved_domain_id
-            item_dict["domain_name"] = domain_map[resolved_domain_id]
+            item_dict["domain_name"] = resolved_cfg.name if resolved_cfg else cluster.domain_name
+            item_dict["section_type"] = resolved_cfg.section_type if resolved_cfg else "news"
             item_dict["verification_status"] = (
                 "CORROBORATED" if cluster.is_corroborated else "SINGLE_SOURCE"
             )
@@ -315,7 +393,11 @@ class GeminiBriefAnalyzer:
             len(pass2_stories_payload),
         )
         domains_payload = [
-            {"domain_id": d.id, "domain_name": d.name}
+            {
+                "domain_id": d.id,
+                "domain_name": d.name,
+                "section_type": d.section_type,
+            }
             for d in config.domains
             if d.id in active_domain_ids
         ]

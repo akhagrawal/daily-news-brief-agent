@@ -285,7 +285,10 @@
     .toc-rail {
       position: sticky;
       top: calc(var(--topbar-height, 62px) + 20px);
+      max-height: calc(100vh - var(--topbar-height, 62px) - 36px);
+      overflow-y: auto;
       padding-top: 6px;
+      padding-right: 4px;
     }
 
     .toc-heading {
@@ -720,6 +723,19 @@
       margin: 0 0 5px 0;
     }
 
+    .section-source-note {
+      display: inline-block;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--horizon-ink);
+      background: var(--horizon-bg);
+      padding: 2.5px 8px;
+      border-radius: 5px;
+      margin: 0 0 7px 0;
+    }
+
     .domain-takeaway {
       font-family: "Newsreader", Georgia, serif;
       font-style: italic;
@@ -780,6 +796,7 @@
     .pill-monitor { background: var(--mon-bg); color: var(--mon-ink); }
     .pill-corr { background: var(--corr-bg); color: var(--corr-ink); }
     .pill-single { background: var(--surface-subtle); color: var(--ink-muted); }
+    .pill-vendor { background: var(--horizon-bg); color: var(--horizon-ink); }
 
     .mark-read-btn {
       background: transparent;
@@ -1205,8 +1222,8 @@
 
       <!-- Section 3: Domain Briefings -->
       <section class="brief-section" id="domains">
-        <p class="section-eyebrow">Section 03 · Verified Factual Reporting</p>
-        <h2 class="section-heading">Global Domain Briefings</h2>
+        <p class="section-eyebrow">Section 03 · Verified Reporting &amp; Deep Dives</p>
+        <h2 class="section-heading">Domain &amp; Topic Briefings</h2>
 
         <div class="empty-filter-note" id="emptyFilterNote">
           No stories match the current filter. Switch back to <strong>All</strong> above to view every topic.
@@ -1216,6 +1233,9 @@
         <div class="domain-section" id="domain-{{ section.domain_id }}">
           <div class="domain-banner">
             <h3>{{ section.domain_name }}</h3>
+            {% if section.section_type == "first_party_blog" %}
+            <p class="section-source-note">First-Party Lab / Vendor Blogs · Non-Objective Source</p>
+            {% endif %}
             <p class="domain-takeaway">{{ section.bottom_line }}</p>
           </div>
 
@@ -1235,7 +1255,9 @@
                 <span class="pill pill-monitor">Monitor</span>
                 {% endif %}
 
-                {% if story.verification_status == "CORROBORATED" %}
+                {% if section.section_type == "first_party_blog" %}
+                <span class="pill pill-vendor">First-Party Post</span>
+                {% elif story.verification_status == "CORROBORATED" %}
                 <span class="pill pill-corr">Corroborated</span>
                 {% else %}
                 <span class="pill pill-single">Single Source</span>
@@ -1518,6 +1540,10 @@
             ? mobileJumpEl.querySelector('a[href="#' + sec.id + '"]')
             : null;
           if (mobilePill) mobilePill.style.display = hasVisible ? "" : "none";
+          const tocSub = document.querySelector('.toc-sub[href="#' + sec.id + '"]');
+          if (tocSub && tocSub.parentElement) {
+            tocSub.parentElement.style.display = hasVisible ? "" : "none";
+          }
         });
         if (emptyFilterNote) emptyFilterNote.style.display = visibleCount === 0 ? "block" : "none";
         updateActiveNav();

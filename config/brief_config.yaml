@@ -9,7 +9,7 @@ brief:
     cloud/AI infrastructure capex, supply-chain resilience, regulatory compliance,
     competitive positioning, M&A/capital allocation, and enterprise go-to-market strategy.
   lookback_hours: 24
-  max_articles_per_domain: 12
+  max_articles_per_domain: 16
   max_stories_per_domain_in_brief: 3
   max_cross_domain_connections: 4
   # Depth controls: target 3-4 fact-dense paragraphs per topic + fetch full article text behind RSS snippets
@@ -29,19 +29,26 @@ sources:
   # Other options: "newsapi_with_rss_fallback", "newsapi_and_rss", "newsapi_only"
   mode: "rss_only"
   language: "en"
-  # NewsAPI domains/outlets to deprioritize or exclude if overly opinion/tabloid
+  # NewsAPI / GDELT domains/outlets to deprioritize or exclude if overly opinion/tabloid
   exclude_domains:
     - "dailymail.co.uk"
     - "nypost.com"
     - "breitbart.com"
     - "buzzfeed.com"
     - "tmz.com"
+  enable_gdelt: true
+  gdelt_max_articles_per_domain: 6
+  enable_guardian_api: true
+  enable_macro_market: true
 
 domains:
   - id: "ai_cloud_compute"
     name: "AI, Cloud & Compute Infrastructure"
     short_label: "AI & Cloud"
     newsapi_query: '("artificial intelligence" OR "data center" OR "cloud computing" OR "foundation model" OR "AI infrastructure") AND (enterprise OR hyperscaler OR investment OR launch OR earnings)'
+    gdelt_query: '("artificial intelligence" OR OpenAI OR Anthropic OR "data center" OR hyperscaler) sourcelang:english'
+    guardian_sections:
+      - "technology"
     rss_feeds:
       - name: "Ars Technica - AI & Tech"
         url: "https://feeds.arstechnica.com/arstechnica/technology-lab"
@@ -55,11 +62,22 @@ domains:
         url: "https://feeds.npr.org/1019/rss.xml"
       - name: "The Guardian Technology"
         url: "https://www.theguardian.com/technology/rss"
+      - name: "OpenAI News"
+        url: "https://openai.com/news/rss.xml"
+      - name: "Google DeepMind"
+        url: "https://deepmind.google/blog/rss.xml"
+      - name: "Google AI Blog"
+        url: "https://blog.google/technology/ai/rss/"
+      - name: "AWS News Blog"
+        url: "https://aws.amazon.com/blogs/aws/feed/"
+      - name: "Microsoft Azure Blog"
+        url: "https://azure.microsoft.com/en-us/blog/feed/"
 
   - id: "semiconductors_supply_chain"
     name: "Semiconductors & Global Supply Chains"
     short_label: "Semis & Supply"
     newsapi_query: '(semiconductor OR foundry OR TSMC OR NVIDIA OR ASML OR "export controls" OR "supply chain") AND (chip OR wafer OR manufacturing OR tariff)'
+    gdelt_query: '(semiconductor OR TSMC OR Nvidia OR ASML OR foundry OR "chip supply") sourcelang:english'
     rss_feeds:
       - name: "Semiconductor Engineering"
         url: "https://semiengineering.com/feed/"
@@ -71,11 +89,16 @@ domains:
         url: "https://semiwiki.com/feed/"
       - name: "Financial Times Technology"
         url: "https://www.ft.com/technology?format=rss"
+      - name: "NVIDIA Newsroom"
+        url: "https://nvidianews.nvidia.com/releases.xml"
 
   - id: "geopolitics_trade_regulation"
     name: "Geopolitics, Trade & Tech Regulation"
     short_label: "Geopolitics & Reg"
     newsapi_query: '(antitrust OR "export control" OR tariff OR "AI Act" OR "trade policy" OR FTC OR DOJ OR "European Commission") AND (tech OR trade OR sanctions OR regulation)'
+    gdelt_query: '("export controls" OR tariff OR antitrust OR "AI Act" OR sanctions) sourcelang:english'
+    guardian_sections:
+      - "business"
     rss_feeds:
       - name: "BBC Business"
         url: "https://feeds.bbci.co.uk/news/business/rss.xml"
@@ -89,11 +112,14 @@ domains:
         url: "https://feeds.bloomberg.com/politics/news.rss"
       - name: "Financial Times World"
         url: "https://www.ft.com/world?format=rss"
+      - name: "Microsoft Official Blog"
+        url: "https://blogs.microsoft.com/feed/"
 
   - id: "macro_markets_ma"
     name: "Macroeconomics, Markets & M&A"
     short_label: "Macro & M&A"
     newsapi_query: '("Federal Reserve" OR inflation OR "interest rates" OR acquisition OR merger OR IPO OR "capital expenditure" OR GDP) AND (economy OR market OR tech OR billion)'
+    gdelt_query: '("Federal Reserve" OR inflation OR "interest rates" OR acquisition OR IPO) sourcelang:english'
     rss_feeds:
       - name: "CNBC Economy"
         url: "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258"
@@ -114,6 +140,7 @@ domains:
     name: "Cybersecurity & Enterprise Software"
     short_label: "Cyber & Enterprise"
     newsapi_query: '(cybersecurity OR ransomware OR "zero-day" OR "data breach" OR SaaS OR "enterprise software") AND (vulnerability OR CISA OR enterprise OR cloud)'
+    gdelt_query: '(cybersecurity OR ransomware OR "zero-day" OR "data breach" OR CISA) sourcelang:english'
     rss_feeds:
       - name: "The Hacker News"
         url: "https://feeds.feedburner.com/TheHackersNews"
@@ -125,11 +152,17 @@ domains:
         url: "https://www.securityweek.com/feed/"
       - name: "The Register Security"
         url: "https://www.theregister.com/security/headlines.atom"
+      - name: "Cloudflare Blog"
+        url: "https://blog.cloudflare.com/rss/"
 
   - id: "us_international_politics"
     name: "US & International Politics"
     short_label: "Politics"
     newsapi_query: '(Congress OR Senate OR "White House" OR "European Union" OR G7 OR NATO OR summit OR legislation OR election) AND (policy OR bill OR treaty OR budget OR security)'
+    gdelt_query: '(Congress OR Senate OR "White House" OR NATO OR G20 OR G7) sourcelang:english'
+    guardian_sections:
+      - "us-news"
+      - "world"
     rss_feeds:
       - name: "BBC World"
         url: "https://feeds.bbci.co.uk/news/world/rss.xml"

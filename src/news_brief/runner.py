@@ -13,12 +13,13 @@ from news_brief.agent.demo_analyzer import DemoBriefAnalyzer
 from news_brief.config import BriefConfig, RuntimeEnv, load_brief_config, load_runtime_env
 from news_brief.delivery.email_sender import SMTPEmailSender
 from news_brief.eval.evaluator import BriefEvalReport, evaluate_brief, format_eval_markdown
-from news_brief.models import DailyBrief
+from news_brief.models import DailyBrief, MacroMarketIndicator
 from news_brief.pipeline.dedup import cluster_articles
 from news_brief.pipeline.fetcher import enrich_clusters_with_full_text
 from news_brief.render.pdf_renderer import BriefRenderer
 from news_brief.render.site_generator import SiteBuildResult, SiteGenerator
 from news_brief.sources.base import ingest_articles
+from news_brief.sources.macro_market import MacroMarketFetcher
 
 logger = logging.getLogger(__name__)
 
@@ -63,12 +64,21 @@ def run_daily_brief(
     raw_articles, providers_used = ingest_articles(
         config,
         newsapi_key=env.newsapi_key,
+        guardian_api_key=env.guardian_api_key,
         demo=demo,
     )
     if not raw_articles:
         raise RuntimeError(
             "No news articles were ingested. Check NEWSAPI_KEY, RSS connectivity, or run with --demo."
         )
+
+    macro_snapshot: list[MacroMarketIndicator] = []
+    if not demo and config.sources.enable_macro_market:
+        logger.info("Fetching authoritative FRED macro series and Yahoo Finance market closes...")
+        macro_snapshot = MacroMarketFetcher(fred_api_key=env.fred_api_key).fetch()
+        for src_label in dict.fromkeys(ind.source for ind in macro_snapshot):
+            if src_label not in providers_used:
+                providers_used.append(src_label)
 
     # 2. Deduplicate URLs, cluster overlapping coverage, and enrich with full article body text
     logger.info(
@@ -130,6 +140,7 @@ def run_daily_brief(
             mode=mode,
             full_text_articles_enriched=enriched_count,
             brief_date=resolved_date,
+            macro_snapshot=macro_snapshot,
         )
     else:
         logger.info(

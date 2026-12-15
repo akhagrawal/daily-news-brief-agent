@@ -148,3 +148,229 @@ def test_rss_source_interleaves_feeds_round_robin() -> None:
     source_counts = {name: sum(1 for a in articles if a.source_name == name) for name in ("Fast Wire", "Slow Regulatory")}
     assert source_counts == {"Fast Wire": 2, "Slow Regulatory": 2}
 
+
+def test_gdelt_source_parses_articles_normalizes_domains_and_handles_429() -> None:
+    from news_brief.sources.gdelt import GDELTNewsSource
+
+    domain = DomainConfig(
+        id="semiconductors_supply_chain",
+        name="Semiconductors & Global Supply Chains",
+        short_label="Semis & Supply",
+        newsapi_query="semiconductor",
+        gdelt_query="(semiconductor OR TSMC) sourcelang:english",
+    )
+
+    attempts = {"count": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts["count"] += 1
+        assert "api.gdeltproject.org" in str(request.url)
+        if attempts["count"] == 1:
+            return httpx.Response(429, text="Please limit requests")
+        return httpx.Response(
+            200,
+            json={
+                "articles": [
+                    {
+                        "url": "https://www.reuters.com/technology/tsmc-arizona-2026",
+                        "title": "TSMC Expands Arizona Advanced Packaging Output",
+                        "seendate": "20261214T183000Z",
+                        "domain": "reuters.com",
+                        "language": "English",
+                    },
+                    {
+                        "url": "https://www.dailymail.co.uk/tabloid-story",
+                        "title": "Excluded Tabloid Story",
+                        "seendate": "20261214T180000Z",
+                        "domain": "dailymail.co.uk",
+                        "language": "English",
+                    },
+                    {
+                        "url": "https://example.es/noticia",
+                        "title": "Non-English Article",
+                        "seendate": "20261214T170000Z",
+                        "domain": "example.es",
+                        "language": "Spanish",
+                    },
+                ]
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    source = GDELTNewsSource(
+        exclude_domains=["dailymail.co.uk"],
+        min_interval_seconds=0.0,
+        retry_wait_seconds=0.0,
+        max_retries=1,
+        client=client,
+    )
+    articles = source.fetch_domain(domain, lookback_hours=24, max_articles=6)
+
+    assert attempts["count"] == 2
+    assert len(articles) == 1
+    assert articles[0].source_name == "Reuters"
+    assert articles[0].provider == "gdelt"
+    assert articles[0].published_at is not None
+    assert articles[0].published_at.year == 2026
+
+    # Persistent HTTP failure returns [] gracefully without raising
+    err_client = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(503, text="down")))
+    err_source = GDELTNewsSource(min_interval_seconds=0.0, retry_wait_seconds=0.0, client=err_client)
+    assert err_source.fetch_domain(domain, lookback_hours=24, max_articles=6) == []
+
+
+def test_guardian_api_source_returns_full_body_text_and_skips_guardian_rss() -> None:
+    from unittest.mock import patch
+
+    from news_brief.models import RawArticle
+    from news_brief.sources.guardian import GuardianAPISource
+
+    domain = DomainConfig(
+        id="ai_cloud_compute",
+        name="AI, Cloud & Compute Infrastructure",
+        short_label="AI & Cloud",
+        newsapi_query="ai",
+        guardian_sections=["technology"],
+        rss_feeds=[
+            RSSFeedConfig(name="The Guardian Technology", url="https://www.theguardian.com/technology/rss"),
+            RSSFeedConfig(name="TechCrunch", url="https://techcrunch.com/feed/"),
+        ],
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["section"] == "technology"
+        assert request.url.params["show-fields"] == "trailText,bodyText"
+        assert request.url.params["api-key"] == "guard-key"
+        return httpx.Response(
+            200,
+            json={
+                "response": {
+                    "results": [
+                        {
+                            "webTitle": "UK Regulators Review Cloud AI Competition",
+                            "webUrl": "https://www.theguardian.com/technology/2026/dec/14/cloud-ai-review",
+                            "webPublicationDate": "2026-12-14T15:00:00Z",
+                            "fields": {
+                                "trailText": "<p>Watchdog probes <strong>cloud</strong> lock-in.</p>",
+                                "bodyText": "Full clean body text from Guardian Open Platform API.",
+                            },
+                        }
+                    ]
+                }
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    guardian = GuardianAPISource(api_key="guard-key", client=client)
+    items = guardian.fetch_domain(domain, lookback_hours=24, max_articles=5)
+
+    assert len(items) == 1
+    assert items[0].source_name == "The Guardian"
+    assert items[0].provider == "guardian_api"
+    assert items[0].description == "Watchdog probes cloud lock-in."
+    assert items[0].content == "Full clean body text from Guardian Open Platform API."
+
+    cfg = BriefConfig(domains=[domain])
+    cfg.sources.enable_gdelt = False
+
+    with (
+        patch("news_brief.sources.guardian.GuardianAPISource.fetch_domain", return_value=items),
+        patch("news_brief.sources.rss.RSSNewsSource.fetch_domain", return_value=[]) as mock_rss_fetch,
+    ):
+        articles, providers = ingest_articles(cfg, guardian_api_key="guard-key")
+        assert len(articles) == 1
+        assert GuardianAPISource.name in providers
+        assert mock_rss_fetch.call_args.kwargs["exclude_url_substrings"] == ("theguardian.com",)
+
+    # Without guardian_api_key, Guardian RSS is NOT excluded
+    fallback_art = RawArticle(
+        title="Fallback RSS Item",
+        url="https://www.theguardian.com/technology/fallback",
+        source_name="The Guardian Technology",
+        domain_id="ai_cloud_compute",
+        domain_name="AI, Cloud & Compute Infrastructure",
+        provider="rss",
+    )
+    with patch("news_brief.sources.rss.RSSNewsSource.fetch_domain", return_value=[fallback_art]) as mock_rss_fetch:
+        articles_no_key, _ = ingest_articles(cfg, guardian_api_key=None)
+        assert len(articles_no_key) == 1
+        assert mock_rss_fetch.call_args.kwargs["exclude_url_substrings"] == ()
+
+
+def test_macro_market_fetcher_parses_fred_csv_and_yahoo_closes() -> None:
+    from news_brief.sources.macro_market import MacroMarketFetcher
+
+    csv_payloads = {
+        "DFF": "observation_date,DFF\n2026-12-09,.\n2026-12-10,4.14\n2026-12-11,4.14\n",
+        "DGS10": "observation_date,DGS10\n2026-12-10,4.83\n2026-12-11,4.88\n",
+        "DGS2": "observation_date,DGS2\n2026-12-10,4.78\n2026-12-11,4.74\n",
+        "CPIAUCSL": (
+            "observation_date,CPIAUCSL\n"
+            "2025-11-01,325.0\n"
+            "2026-10-01,334.0\n"
+            "2026-11-01,334.75\n"
+        ),
+        "PCEPILFE": (
+            "observation_date,PCEPILFE\n"
+            "2025-10-01,125.0\n"
+            "2026-09-01,128.5\n"
+            "2026-10-01,129.0\n"
+        ),
+    }
+    yahoo_payloads = {
+        "^GSPC": (6900.0, 7000.0),
+        "^IXIC": (23500.0, 23300.0),
+        "^SOX": (8800.0, 8888.0),
+        "NVDA": (120.0, 126.0),
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "fredgraph.csv" in url:
+            sid = request.url.params["id"]
+            return httpx.Response(200, text=csv_payloads[sid])
+        if "api.stlouisfed.org" in url:
+            sid = request.url.params["series_id"]
+            rows = [ln.split(",") for ln in csv_payloads[sid].strip().splitlines()[1:]]
+            return httpx.Response(200, json={"observations": [{"date": d, "value": v} for d, v in rows]})
+        for sym, (c1, c2) in yahoo_payloads.items():
+            if sym in url:
+                return httpx.Response(
+                    200,
+                    json={
+                        "chart": {
+                            "result": [
+                                {
+                                    "timestamp": [1797033600, 1797120000],
+                                    "indicators": {"quote": [{"close": [c1, c2]}]},
+                                }
+                            ]
+                        }
+                    },
+                )
+        # Simulate partial failure on TSM
+        return httpx.Response(500, text="unavailable")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    indicators = MacroMarketFetcher(client=client).fetch()
+
+    by_label = {ind.label: ind for ind in indicators}
+    assert by_label["Fed Funds"].value == "4.14%"
+    assert by_label["Fed Funds"].change == "unch"
+    assert by_label["10Y Treasury"].value == "4.88%"
+    assert by_label["10Y Treasury"].change == "+5 bps"
+    assert by_label["2Y Treasury"].change == "-4 bps"
+    assert by_label["US CPI (YoY)"].value == "3.0%"
+    assert "+0.22% MoM" in by_label["US CPI (YoY)"].change
+    assert by_label["Core PCE (YoY)"].value == "3.2%"
+    assert by_label["S&P 500"].value == "7,000.00"
+    assert by_label["S&P 500"].change == "+1.45%"
+    assert by_label["NVIDIA"].value == "$126.00"
+    assert by_label["NVIDIA"].change == "+5.00%"
+    assert "TSMC" not in by_label  # partial failure skipped cleanly
+
+    # Also verify optional fred_api_key JSON API path
+    api_indicators = MacroMarketFetcher(fred_api_key="fred-key", client=client).fetch()
+    assert any(ind.label == "Fed Funds" and ind.value == "4.14%" for ind in api_indicators)
+
+

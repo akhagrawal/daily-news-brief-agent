@@ -18,12 +18,14 @@ class RSSFeedConfig(BaseModel):
 
 
 class DomainConfig(BaseModel):
-    """Strategic topic domain with NewsAPI query and RSS fallback feeds."""
+    """Strategic topic domain with NewsAPI query, GDELT/Guardian filters, and RSS feeds."""
 
     id: str
     name: str
     short_label: str
     newsapi_query: str
+    gdelt_query: str = ""
+    guardian_sections: list[str] = Field(default_factory=list)
     rss_feeds: list[RSSFeedConfig] = Field(default_factory=list)
 
 
@@ -66,6 +68,10 @@ class SourcesConfig(BaseModel):
     ] = "rss_only"
     language: str = "en"
     exclude_domains: list[str] = Field(default_factory=list)
+    enable_gdelt: bool = True
+    gdelt_max_articles_per_domain: int = 6
+    enable_guardian_api: bool = True
+    enable_macro_market: bool = True
 
 
 class BriefConfig(BaseModel):
@@ -91,8 +97,10 @@ class RuntimeEnv(BaseSettings):
     gemini_fact_model: str | None = None
     gemini_synthesis_model: str | None = None
 
-    # NewsAPI.org
+    # NewsAPI.org / Optional Free Enrichment APIs
     newsapi_key: str | None = None
+    guardian_api_key: str | None = None
+    fred_api_key: str | None = None
 
     # SMTP Email Delivery
     smtp_host: str = "smtp.gmail.com"

@@ -59,6 +59,11 @@ class BriefRenderer:
         ]
         if web_url:
             lines.extend(["", f"Read Today's Brief Online: {web_url}"])
+        if brief.macro_snapshot:
+            lines.extend(["", "MACRO & MARKET PULSE:"])
+            for ind in brief.macro_snapshot:
+                chg = f" ({ind.change})" if ind.change else ""
+                lines.append(f"  - {ind.label}: {ind.value}{chg} [{ind.source}, {ind.as_of}]")
         lines.extend(["", "EXECUTIVE SNAPSHOT (BLUF):"])
         for bullet in brief.executive_snapshot:
             lines.append(f"  * {bullet}")

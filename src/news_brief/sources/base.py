@@ -35,6 +35,7 @@ def ingest_articles(
     config: BriefConfig,
     *,
     newsapi_key: str | None = None,
+    guardian_api_key: str | None = None,
     demo: bool = False,
 ) -> tuple[list[RawArticle], list[str]]:
     """Fetch articles across all configured domains using the selected source mode.
@@ -43,6 +44,8 @@ def ingest_articles(
         Tuple of (articles, list of provider names actually used).
     """
     from news_brief.sources.demo import DemoNewsSource
+    from news_brief.sources.gdelt import GDELTNewsSource
+    from news_brief.sources.guardian import GuardianAPISource
     from news_brief.sources.newsapi import NewsAPISource
     from news_brief.sources.rss import RSSNewsSource
 
@@ -62,6 +65,16 @@ def ingest_articles(
     mode = config.sources.mode
     rss_source = RSSNewsSource()
     newsapi_source: NewsAPISource | None = None
+    guardian_source: GuardianAPISource | None = (
+        GuardianAPISource(api_key=guardian_api_key)
+        if guardian_api_key and config.sources.enable_guardian_api
+        else None
+    )
+    gdelt_source: GDELTNewsSource | None = (
+        GDELTNewsSource(exclude_domains=config.sources.exclude_domains)
+        if config.sources.enable_gdelt
+        else None
+    )
 
     if newsapi_key and mode in ("newsapi_with_rss_fallback", "newsapi_and_rss", "newsapi_only"):
         newsapi_source = NewsAPISource(
@@ -81,6 +94,17 @@ def ingest_articles(
 
     for domain in config.domains:
         domain_articles: list[RawArticle] = []
+        guardian_fetched: list[RawArticle] = []
+
+        if guardian_source is not None and domain.guardian_sections:
+            guardian_fetched = guardian_source.fetch_domain(
+                domain,
+                lookback_hours=config.brief.lookback_hours,
+                max_articles=config.brief.max_articles_per_domain,
+            )
+            if guardian_fetched:
+                domain_articles.extend(guardian_fetched)
+                providers_used.add(guardian_source.name)
 
         if newsapi_source is not None:
             try:
@@ -109,16 +133,28 @@ def ingest_articles(
 
         if need_rss:
             try:
+                exclude_substrings = ("theguardian.com",) if guardian_fetched else ()
                 rss_fetched = rss_source.fetch_domain(
                     domain,
                     lookback_hours=config.brief.lookback_hours,
                     max_articles=config.brief.max_articles_per_domain,
+                    exclude_url_substrings=exclude_substrings,
                 )
                 if rss_fetched:
                     domain_articles.extend(rss_fetched)
                     providers_used.add(rss_source.name)
             except SourceFetchError as exc:
                 logger.warning("RSS fetch failed for domain '%s': %s", domain.id, exc)
+
+        if gdelt_source is not None and domain.gdelt_query:
+            gdelt_fetched = gdelt_source.fetch_domain(
+                domain,
+                lookback_hours=config.brief.lookback_hours,
+                max_articles=config.sources.gdelt_max_articles_per_domain,
+            )
+            if gdelt_fetched:
+                domain_articles.extend(gdelt_fetched)
+                providers_used.add(gdelt_source.name)
 
         logger.info(
             "Domain '%s': collected %d raw articles",

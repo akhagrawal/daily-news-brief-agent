@@ -124,7 +124,15 @@ def build_pass2_user_prompt(
     audience_role: str,
     audience_focus: str,
     max_connections: int,
+    macro_context_json: str = "",
 ) -> str:
+    macro_block = (
+        "MACRO & MARKET CONTEXT (AUTHORITATIVE FRED & MARKET CLOSES — use to ground rate, yield, "
+        "inflation, and semiconductor/equity commentary accurately without fabricating unprovided metrics):\n"
+        f"{macro_context_json}\n\n"
+        if macro_context_json
+        else ""
+    )
     return (
         f"Audience Role: {audience_role}\n"
         f"Strategic Lens: {audience_focus}\n"
@@ -135,6 +143,7 @@ def build_pass2_user_prompt(
         f"{max_connections}, as have a direct causal or structural link — omit weak or forced pairings), "
         "Domain Bottom Lines (one per active domain_id), and Risk/Catalyst Watchlist (using exact "
         "subject-appropriate domain names from ACTIVE DOMAINS).\n\n"
+        f"{macro_block}"
         f"ACTIVE DOMAINS:\n{domains_json}\n\n"
         f"VERIFIED STORIES:\n{extracted_stories_json}"
     )

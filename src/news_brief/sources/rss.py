@@ -80,6 +80,7 @@ class RSSNewsSource:
         *,
         lookback_hours: int,
         max_articles: int,
+        exclude_url_substrings: tuple[str, ...] = (),
     ) -> list[RawArticle]:
         if not domain.rss_feeds:
             return []
@@ -88,9 +89,17 @@ class RSSNewsSource:
         fresh_by_feed: list[list[RawArticle]] = []
         recent_fallback: list[RawArticle] = []
 
-        per_feed_cap = max(3, (max_articles // len(domain.rss_feeds)) + 2)
+        active_feeds = [
+            feed_cfg
+            for feed_cfg in domain.rss_feeds
+            if not any(sub in feed_cfg.url.lower() for sub in exclude_url_substrings)
+        ]
+        if not active_feeds:
+            return []
 
-        for feed_cfg in domain.rss_feeds:
+        per_feed_cap = max(3, (max_articles // len(active_feeds)) + 2)
+
+        for feed_cfg in active_feeds:
             raw_bytes = self._fetch_feed_bytes(feed_cfg.url)
             if not raw_bytes:
                 continue

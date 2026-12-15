@@ -464,6 +464,93 @@
       font-weight: 600;
     }
 
+    /* --- Macro & Market Pulse Strip --- */
+    .macro-strip {
+      margin: -8px 0 32px 0;
+    }
+
+    .macro-strip-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 0 0 10px 0;
+      flex-wrap: wrap;
+    }
+
+    .macro-strip-title {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--accent-warm);
+      margin: 0;
+    }
+
+    .macro-strip-note {
+      font-size: 11.5px;
+      color: var(--ink-muted);
+    }
+
+    .macro-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(126px, 1fr));
+      gap: 8px;
+    }
+
+    .macro-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      box-shadow: var(--shadow-sm);
+      min-width: 0;
+    }
+
+    .macro-label {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+      margin: 0 0 4px 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .macro-value {
+      font-family: "Newsreader", Georgia, serif;
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 1.15;
+      color: var(--ink);
+      margin: 0 0 3px 0;
+    }
+
+    .macro-meta {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+      line-height: 1.25;
+      color: var(--ink-muted);
+    }
+
+    .macro-change {
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .macro-change.is-pos {
+      color: var(--corr-ink);
+    }
+
+    .macro-change.is-neg {
+      color: var(--high-ink);
+    }
+
     /* --- Section Dividers --- */
     .brief-section {
       margin-bottom: 44px;
@@ -913,6 +1000,9 @@
       .shell {
         padding: 20px 16px 64px 16px;
       }
+      .macro-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
       .snapshot-panel,
       .connection-item {
         padding: 16px 16px;
@@ -1048,6 +1138,31 @@
           <span>Prepared for <strong>{{ brief.audience_role }}</strong></span>
         </div>
       </header>
+
+      {% if brief.macro_snapshot %}
+      <section class="macro-strip" aria-label="Macroeconomic and market indicators">
+        <div class="macro-strip-header">
+          <p class="macro-strip-title">Macro &amp; Market Pulse</p>
+          <span class="macro-strip-note">Latest FRED rates/inflation &amp; market closes</span>
+        </div>
+        <div class="macro-grid">
+          {% for ind in brief.macro_snapshot %}
+          <div class="macro-card">
+            <p class="macro-label" title="{{ ind.label }}">{{ ind.label }}</p>
+            <p class="macro-value">{{ ind.value }}</p>
+            <div class="macro-meta">
+              {% if ind.change %}
+              <span class="macro-change {% if ind.category == 'market' and ind.change.startswith('+') %}is-pos{% elif ind.category == 'market' and ind.change.startswith('-') %}is-neg{% endif %}">{{ ind.change }}</span>
+              {% else %}
+              <span></span>
+              {% endif %}
+              <span>{{ ind.source }} · {{ ind.as_of }}</span>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </section>
+      {% endif %}
 
       <!-- Section 1: Executive Snapshot -->
       <section class="brief-section" id="snapshot">

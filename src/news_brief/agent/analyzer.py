@@ -24,6 +24,7 @@ from news_brief.models import (
     DailyBrief,
     DomainBriefSection,
     EnrichedBriefStory,
+    MacroMarketIndicator,
     Pass1ExtractionOutput,
     Pass2SynthesisOutput,
     SourceCitation,
@@ -72,6 +73,7 @@ def assemble_daily_brief(
     mode: str,
     full_text_articles_enriched: int = 0,
     brief_date: str | None = None,
+    macro_snapshot: list[MacroMarketIndicator] | None = None,
 ) -> DailyBrief:
     """Combine Pass 1 facts, Pass 2 strategic synthesis, and verified source URLs into a DailyBrief."""
     cluster_map = {c.cluster_id: c for c in clusters}
@@ -170,6 +172,7 @@ def assemble_daily_brief(
         subtitle=config.brief.subtitle,
         audience_role=config.brief.audience_role,
         metadata=metadata,
+        macro_snapshot=macro_snapshot or [],
         executive_snapshot=pass2.executive_snapshot,
         cross_domain_connections=pass2.cross_domain_connections[
             : config.brief.max_cross_domain_connections
@@ -256,6 +259,7 @@ class GeminiBriefAnalyzer:
         mode: str = "live",
         full_text_articles_enriched: int = 0,
         brief_date: str | None = None,
+        macro_snapshot: list[MacroMarketIndicator] | None = None,
     ) -> DailyBrief:
         if not clusters:
             raise ValueError("Cannot generate a brief with zero story clusters.")
@@ -315,12 +319,18 @@ class GeminiBriefAnalyzer:
             for d in config.domains
             if d.id in active_domain_ids
         ]
+        macro_context_json = (
+            json.dumps([m.model_dump() for m in macro_snapshot], indent=2)
+            if macro_snapshot
+            else ""
+        )
         pass2_prompt = build_pass2_user_prompt(
             extracted_stories_json=json.dumps({"stories": pass2_stories_payload}, indent=2),
             domains_json=json.dumps(domains_payload, indent=2),
             audience_role=config.brief.audience_role,
             audience_focus=config.brief.audience_focus,
             max_connections=config.brief.max_cross_domain_connections,
+            macro_context_json=macro_context_json,
         )
         pass2 = self._call_structured(
             model=self.synthesis_model,
@@ -341,4 +351,5 @@ class GeminiBriefAnalyzer:
             mode=mode,
             full_text_articles_enriched=full_text_articles_enriched,
             brief_date=brief_date,
+            macro_snapshot=macro_snapshot,
         )

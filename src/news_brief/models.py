@@ -58,6 +58,7 @@ _OUTLET_FAMILIES = (
     "cnbc",
     "bloomberg",
     "bbc",
+    "npr news now",
     "npr",
     "the guardian",
     "financial times",
@@ -86,6 +87,7 @@ _OUTLET_FAMILIES = (
     "tech brew ride home",
     "the a16z show",
     "the daily",
+    "mehdi unfiltered",
 )
 
 _OUTLET_ALIASES = (

@@ -8,6 +8,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from weasyprint import HTML
 
 from news_brief.models import DailyBrief
+from news_brief.render.date_utils import register_date_filters
 
 _TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 
@@ -20,6 +21,7 @@ class BriefRenderer:
             loader=FileSystemLoader(str(templates_dir or _TEMPLATES_DIR)),
             autoescape=select_autoescape(["html", "xml"]),
         )
+        register_date_filters(self._env)
 
     def render_brief_html(self, brief: DailyBrief) -> str:
         """Render the print-ready HTML document for the PDF brief."""

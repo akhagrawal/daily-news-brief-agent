@@ -114,12 +114,14 @@ def test_demo_source_covers_all_configured_domains_and_isolates_first_party_blog
 
     podcasts_domain = next(d for d in config.domains if d.id == "news_podcasts")
     assert podcasts_domain.section_type == "podcast"
-    assert podcasts_domain.max_stories == 4
+    assert podcasts_domain.max_stories == 6
     assert {f.name for f in podcasts_domain.rss_feeds} == {
         "Breaking Points",
         "Tech Brew Ride Home",
         "The a16z Show",
         "The Daily (NYT)",
+        "Mehdi Unfiltered",
+        "NPR News Now",
     }
 
     for domain in config.domains:
@@ -730,6 +732,75 @@ def test_ingest_articles_routes_podcast_domain_to_podcast_source() -> None:
     assert len(articles) == 1
     assert articles[0].provider == "podcast"
     assert "Podcast RSS & Transcripts" in providers
+
+
+def test_podcast_source_skips_titled_trailers_and_allows_short_bulletins() -> None:
+    from datetime import datetime, timedelta, timezone
+    from email.utils import format_datetime
+
+    from news_brief.sources.podcast import PodcastRSSSource
+
+    now = datetime.now(timezone.utc)
+    pub_trailer = format_datetime(now - timedelta(hours=1))
+    pub_bulletin = format_datetime(now - timedelta(hours=2))
+    pub_short = format_datetime(now - timedelta(hours=1))
+
+    npr_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">'
+        "<channel><title>NPR News Now</title>"
+        f"<item><title>NPR News: Trailer</title>"
+        f"<pubDate>{pub_trailer}</pubDate>"
+        "<itunes:duration>300</itunes:duration>"
+        "<description>Support public media trailer.</description>"
+        '<enclosure url="https://cdn.example.com/npr-trailer.mp3" type="audio/mpeg" length="5000" />'
+        "</item>"
+        f"<item><title>10pm ET, December 15 | The latest headlines from NPR</title>"
+        f"<pubDate>{pub_bulletin}</pubDate>"
+        "<itunes:duration>280</itunes:duration>"
+        "<description>The latest headlines from NPR.</description>"
+        '<enclosure url="https://cdn.example.com/npr-10pm.mp3" type="audio/mpeg" length="4500000" />'
+        "</item></channel></rss>"
+    ).encode("utf-8")
+
+    short_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">'
+        "<channel><title>Brief Bulletin</title>"
+        f"<item><title>Midday News Brief</title>"
+        f"<pubDate>{pub_short}</pubDate>"
+        "<itunes:duration>150</itunes:duration>"
+        "<description>Two-and-a-half minute news roundup.</description>"
+        '<enclosure url="https://cdn.example.com/midday.mp3" type="audio/mpeg" length="2400000" />'
+        "</item></channel></rss>"
+    ).encode("utf-8")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "npr" in str(request.url):
+            return httpx.Response(200, content=npr_xml)
+        return httpx.Response(200, content=short_xml)
+
+    domain = DomainConfig(
+        id="news_podcasts",
+        name="News Podcasts",
+        short_label="Podcasts",
+        section_type="podcast",
+        max_stories=6,
+        rss_feeds=[
+            RSSFeedConfig(name="NPR News Now", url="https://feeds.example.com/npr.xml"),
+            RSSFeedConfig(name="Brief Bulletin", url="https://feeds.example.com/short.xml"),
+        ],
+    )
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    source = PodcastRSSSource(gemini_api_key=None, client=client)
+    articles = source.fetch_domain(domain, lookback_hours=72, max_articles=6)
+
+    assert len(articles) == 2
+    assert articles[0].title == "10pm ET, December 15 | The latest headlines from NPR"
+    assert articles[0].url == "https://cdn.example.com/npr-10pm.mp3"
+    assert articles[1].title == "Midday News Brief"
+    assert "Duration: 2 min" in articles[1].content
+
 
 
 

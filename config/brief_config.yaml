@@ -280,7 +280,7 @@ domains:
     short_label: "Podcasts"
     section_type: "podcast"
     lookback_hours: 72
-    max_stories: 4
+    max_stories: 6
     newsapi_query: ""
     gdelt_query: ""
     guardian_sections: []
@@ -293,3 +293,7 @@ domains:
         url: "https://feeds.simplecast.com/JGE3yC0V"
       - name: "The Daily (NYT)"
         url: "https://feeds.simplecast.com/Sl5CSM3S"
+      - name: "Mehdi Unfiltered"
+        url: "https://feeds.libsyn.com/606295/rss"
+      - name: "NPR News Now"
+        url: "https://feeds.npr.org/500005/podcast.xml"

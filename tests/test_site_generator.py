@@ -146,3 +146,52 @@ def test_web_template_renders_macro_snapshot_conditionally() -> None:
     assert "is-neg" in html_with_macro
 
 
+def test_date_utils_formatting_and_web_story_dates() -> None:
+    from news_brief.models import EnrichedBriefStory, SourceCitation
+    from news_brief.render.date_utils import source_date_label, story_date_label, story_iso_list
+
+    def _story_with_dates(dates: list[str | None]) -> EnrichedBriefStory:
+        return EnrichedBriefStory(
+            cluster_id="c1",
+            domain_id="ai_cloud_compute",
+            neutral_headline="Sample Story",
+            key_facts=["Fact 1.", "Fact 2."],
+            detailed_analysis=["Para 1.", "Para 2.", "Para 3."],
+            strategic_implication="Implication.",
+            impact="MEDIUM",
+            verification_status="CORROBORATED" if len(dates) > 1 else "SINGLE_SOURCE",
+            sources=[
+                SourceCitation(name=f"Source {i}", url=f"https://example.com/{i}", published_at=dt)
+                for i, dt in enumerate(dates)
+            ],
+        )
+
+    assert story_date_label(_story_with_dates(["2026-12-15T14:30:00Z"])) == "Dec 15, 2026"
+    assert (
+        story_date_label(_story_with_dates(["2026-12-13T10:00:00+00:00", "2026-12-14T18:00:00Z"]))
+        == "Dec 13\u201314, 2026"
+    )
+    assert (
+        story_date_label(_story_with_dates(["2026-11-30T22:00:00+00:00", "2026-12-01T08:00:00+00:00"]))
+        == "Nov 30 \u2013 Dec 1, 2026"
+    )
+    assert (
+        story_date_label(_story_with_dates(["2026-12-31T20:00:00+00:00", "2027-01-01T09:00:00+00:00"]))
+        == "Dec 31, 2026 \u2013 Jan 1, 2027"
+    )
+    assert story_date_label(_story_with_dates([None, ""])) == ""
+    assert story_iso_list(_story_with_dates(["2026-12-14T10:00:00Z", "2026-12-13T08:00:00Z"])) == (
+        "2026-12-13T08:00:00+00:00,2026-12-14T10:00:00+00:00"
+    )
+    assert source_date_label("2026-12-05T12:00:00Z") == "Dec 5"
+    assert source_date_label(None) == ""
+
+    brief = _demo_brief("2026-12-15")
+    html = SiteGenerator().render_web_html(brief, archive_entries=[])
+    assert 'class="story-date"' in html
+    assert "data-pub-dates=" in html
+    assert 'class="source-date"' in html
+    assert "data-pub-date=" in html
+
+
+

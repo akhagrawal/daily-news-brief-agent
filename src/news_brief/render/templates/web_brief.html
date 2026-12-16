@@ -812,6 +812,16 @@
     .pill-vendor { background: var(--horizon-bg); color: var(--horizon-ink); }
     .pill-podcast { background: var(--med-bg); color: var(--med-ink); }
 
+    .story-date {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-muted);
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      padding-left: 2px;
+    }
+
     .mark-read-btn {
       background: transparent;
       border: 1px solid var(--border);
@@ -924,6 +934,13 @@
 
     .story-sources a:hover {
       text-decoration: underline;
+    }
+
+    .source-date {
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      opacity: 0.85;
+      white-space: nowrap;
     }
 
     /* --- Section 4: Watchlist --- */
@@ -1280,6 +1297,16 @@
                 {% else %}
                 <span class="pill pill-single">Single Source</span>
                 {% endif %}
+
+                {% set pub_label = story | story_date_label %}
+                {% if pub_label %}
+                <time
+                  class="story-date"
+                  datetime="{{ story | story_latest_iso }}"
+                  data-pub-dates="{{ story | story_iso_list }}"
+                  title="Published {{ pub_label }} (UTC)"
+                >{{ pub_label }}</time>
+                {% endif %}
               </div>
 
               <button type="button" class="mark-read-btn" data-toggle-read="{{ story.cluster_id }}">
@@ -1313,7 +1340,7 @@
             <p class="story-sources">
               Sources:
               {% for src in story.sources %}
-                <a href="{{ src.url }}" target="_blank" rel="noopener noreferrer">{{ src.name }}</a>{% if not loop.last %} · {% endif %}
+                <a href="{{ src.url }}" target="_blank" rel="noopener noreferrer">{{ src.name }}</a>{% if src.published_at %} <time class="source-date" datetime="{{ src.published_at }}" data-pub-date="{{ src.published_at }}">({{ src.published_at | source_date_label }})</time>{% endif %}{% if not loop.last %} · {% endif %}
               {% endfor %}
             </p>
           </article>
@@ -1630,6 +1657,71 @@
       window.addEventListener("wheel", () => { navLockUntil = 0; }, { passive: true });
       window.addEventListener("scroll", scheduleActiveNav, { passive: true });
       window.addEventListener("resize", scheduleActiveNav, { passive: true });
+      // 9. Local-timezone publication date formatting
+      (function formatLocalStoryDates() {
+        try {
+          if (typeof Intl === "undefined" || typeof Intl.DateTimeFormat !== "function") return;
+          const dateFmt = new Intl.DateTimeFormat("en-US", {
+            year: "numeric",
+            month: "short",
+            day: "numeric",
+          });
+          const shortFmt = new Intl.DateTimeFormat("en-US", {
+            month: "short",
+            day: "numeric",
+          });
+          const fullFmt = new Intl.DateTimeFormat("en-US", {
+            dateStyle: "medium",
+            timeStyle: "short",
+          });
+
+          function getDateParts(dt) {
+            const parts = dateFmt.formatToParts(dt);
+            const map = {};
+            parts.forEach((p) => { map[p.type] = p.value; });
+            return { month: map.month || "", day: map.day || "", year: map.year || "" };
+          }
+
+          document.querySelectorAll("time[data-pub-dates]").forEach((el) => {
+            const raw = el.getAttribute("data-pub-dates") || "";
+            const parsed = raw
+              .split(",")
+              .map((s) => new Date(s.trim()))
+              .filter((d) => !Number.isNaN(d.getTime()))
+              .sort((a, b) => a.getTime() - b.getTime());
+            if (parsed.length === 0) return;
+
+            const d1 = parsed[0];
+            const d2 = parsed[parsed.length - 1];
+            const p1 = getDateParts(d1);
+            const p2 = getDateParts(d2);
+            let label = "";
+            if (p1.year === p2.year && p1.month === p2.month && p1.day === p2.day) {
+              label = p1.month + " " + p1.day + ", " + p1.year;
+            } else if (p1.year === p2.year && p1.month === p2.month) {
+              label = p1.month + " " + p1.day + "\u2013" + p2.day + ", " + p1.year;
+            } else if (p1.year === p2.year) {
+              label = p1.month + " " + p1.day + " \u2013 " + p2.month + " " + p2.day + ", " + p1.year;
+            } else {
+              label = p1.month + " " + p1.day + ", " + p1.year + " \u2013 " + p2.month + " " + p2.day + ", " + p2.year;
+            }
+            if (label) el.textContent = label;
+            const fullRange = d1.getTime() === d2.getTime()
+              ? fullFmt.format(d2)
+              : fullFmt.format(d1) + " \u2013 " + fullFmt.format(d2);
+            el.title = "Published " + fullRange;
+          });
+
+          document.querySelectorAll("time[data-pub-date]").forEach((el) => {
+            const raw = el.getAttribute("data-pub-date") || "";
+            const dt = new Date(raw.trim());
+            if (Number.isNaN(dt.getTime())) return;
+            el.textContent = "(" + shortFmt.format(dt) + ")";
+            el.title = "Published " + fullFmt.format(dt);
+          });
+        } catch (_) {}
+      })();
+
       updateActiveNav();
     })();
   </script>

@@ -32,6 +32,7 @@ _SRT_INDEX_RE = re.compile(r"^\s*\d+\s*$")
 _TIMESTAMP_LINE_RE = re.compile(
     r"^\s*(?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3}\s*-->\s*(?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3}.*$"
 )
+_TRAILER_TITLE_RE = re.compile(r"\btrailer\b", re.IGNORECASE)
 
 
 def _strip_html(text: str) -> str:
@@ -301,6 +302,14 @@ def _extract_podcast_items(xml_bytes: bytes) -> list[dict[str, Any]]:
     return items
 
 
+def _is_trailer_item(item: dict[str, Any], min_duration_seconds: int) -> bool:
+    """Identify trailers by title keyword or short duration (< min_duration_seconds)."""
+    if _TRAILER_TITLE_RE.search(str(item.get("title") or "")):
+        return True
+    dur = item.get("duration_sec")
+    return dur is not None and dur < min_duration_seconds
+
+
 class PodcastRSSSource:
     """Fetches recent podcast episodes and extracts transcripts or Gemini audio digests."""
 
@@ -315,7 +324,7 @@ class PodcastRSSSource:
         max_feed_bytes: int = 500_000,
         max_audio_bytes: int = 120_000_000,
         max_episodes_per_feed: int = 1,
-        min_duration_seconds: int = 180,
+        min_duration_seconds: int = 120,
         poll_interval_seconds: float = 1.5,
         retry_wait_seconds: float = 3.0,
         client: httpx.Client | None = None,
@@ -452,7 +461,7 @@ class PodcastRSSSource:
 
     def _generate_with_retry(self, gclient: Any, contents: Any) -> str:
         last_exc: Exception | None = None
-        for attempt in range(2):
+        for attempt in range(3):
             try:
                 resp = gclient.models.generate_content(
                     model=self.model,
@@ -462,8 +471,8 @@ class PodcastRSSSource:
                 return (getattr(resp, "text", None) or "").strip()
             except Exception as exc:
                 last_exc = exc
-                if attempt == 0 and self.retry_wait_seconds > 0:
-                    time.sleep(self.retry_wait_seconds)
+                if attempt < 2 and self.retry_wait_seconds > 0:
+                    time.sleep(self.retry_wait_seconds * (attempt + 1))
         if last_exc:
             raise last_exc
         return ""
@@ -582,9 +591,7 @@ class PodcastRSSSource:
                 reverse=True,
             )
             non_trailers = [
-                it
-                for it in items
-                if it["duration_sec"] is None or it["duration_sec"] >= self.min_duration_seconds
+                it for it in items if not _is_trailer_item(it, self.min_duration_seconds)
             ]
             pool = non_trailers or items
             fresh = [

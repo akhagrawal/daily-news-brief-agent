@@ -725,5 +725,48 @@ def test_podcast_source_skips_titled_trailers_and_allows_short_bulletins() -> No
     assert "Duration: 2 min" in articles[1].content
 
 
+def test_podcast_genai_client_sets_bounded_http_options_and_gdelt_circuit_breaker() -> None:
+    from unittest.mock import patch
+
+    from news_brief.sources.gdelt import GDELTNewsSource
+    from news_brief.sources.podcast import PodcastRSSSource
+
+    captured_kwargs: dict[str, object] = {}
+
+    def _fake_client(**kwargs: object) -> object:
+        captured_kwargs.update(kwargs)
+        return object()
+
+    with patch("news_brief.sources.podcast.genai.Client", side_effect=_fake_client):
+        PodcastRSSSource(gemini_api_key="test-key")._get_genai_client()
+
+    opts = captured_kwargs["http_options"]
+    assert opts.timeout == 90_000  # type: ignore[attr-defined]
+    assert opts.retry_options.attempts == 1  # type: ignore[attr-defined]
+
+    calls = 0
+
+    def timeout_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        raise httpx.ConnectTimeout("TLS handshake timed out", request=request)
+
+    gdelt_client = httpx.Client(transport=httpx.MockTransport(timeout_handler))
+    gdelt = GDELTNewsSource(min_interval_seconds=0.0, client=gdelt_client)
+
+    for idx in range(1, 5):
+        dom = DomainConfig(
+            id=f"dom_{idx}",
+            name=f"Domain {idx}",
+            short_label=f"Dom {idx}",
+            gdelt_query="artificial intelligence",
+        )
+        assert gdelt.fetch_domain(dom, lookback_hours=24, max_articles=5) == []
+
+    # Trips after 2 consecutive network timeouts -> 3rd & 4th domains make 0 HTTP requests
+    assert calls == 2
+
+
+
 
 

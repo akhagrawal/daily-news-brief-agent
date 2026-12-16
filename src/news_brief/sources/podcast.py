@@ -346,7 +346,13 @@ class PodcastRSSSource:
         if self._genai_client is not None:
             return self._genai_client
         if self.gemini_api_key:
-            self._genai_client = genai.Client(api_key=self.gemini_api_key)
+            self._genai_client = genai.Client(
+                api_key=self.gemini_api_key,
+                http_options=types.HttpOptions(
+                    timeout=90_000,
+                    retry_options=types.HttpRetryOptions(attempts=1),
+                ),
+            )
             return self._genai_client
         return None
 
@@ -461,7 +467,7 @@ class PodcastRSSSource:
 
     def _generate_with_retry(self, gclient: Any, contents: Any) -> str:
         last_exc: Exception | None = None
-        for attempt in range(3):
+        for attempt in range(2):
             try:
                 resp = gclient.models.generate_content(
                     model=self.model,
@@ -471,8 +477,14 @@ class PodcastRSSSource:
                 return (getattr(resp, "text", None) or "").strip()
             except Exception as exc:
                 last_exc = exc
-                if attempt < 2 and self.retry_wait_seconds > 0:
-                    time.sleep(self.retry_wait_seconds * (attempt + 1))
+                logger.warning(
+                    "Podcast Gemini call (%s) attempt %d/2 failed: %s",
+                    self.model,
+                    attempt + 1,
+                    exc,
+                )
+                if attempt == 0 and self.retry_wait_seconds > 0:
+                    time.sleep(self.retry_wait_seconds)
         if last_exc:
             raise last_exc
         return ""
@@ -491,7 +503,7 @@ class PodcastRSSSource:
         prompt = self._digest_prompt(
             show_name=show_name, episode_title=episode_title, show_notes=show_notes
         )
-        full_prompt = f"{prompt}\n\nFULL EPISODE TRANSCRIPT:\n{transcript_text[:120_000]}"
+        full_prompt = f"{prompt}\n\nFULL EPISODE TRANSCRIPT:\n{transcript_text[:60_000]}"
         try:
             return self._generate_with_retry(gclient, full_prompt)
         except Exception as exc:
@@ -662,6 +674,13 @@ class PodcastRSSSource:
                     f"Transcript Mode: {mode_label}"
                 )
                 combined_content = f"{header}\n\n{body_text}".strip()[:6500]
+                logger.info(
+                    "Podcast '%s' (%s): %s [%d chars]",
+                    feed_cfg.name,
+                    dur_str,
+                    mode_label,
+                    len(combined_content),
+                )
 
                 collected.append(
                     RawArticle(

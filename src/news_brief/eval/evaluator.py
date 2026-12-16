@@ -108,7 +108,13 @@ def _run_llm_judge(
         "source tuning suggestions."
     )
     try:
-        client = genai.Client(api_key=api_key)
+        client = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(
+                timeout=120_000,
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
+        )
         response = client.models.generate_content(
             model=model,
             contents=f"Audit this daily brief JSON:\n{brief.model_dump_json(indent=2)}",

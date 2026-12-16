@@ -206,7 +206,13 @@ class GeminiBriefAnalyzer:
         self.synthesis_model = synthesis_model
         self.temperature = temperature
         self.max_retries = max_retries
-        self._client = client or genai.Client(api_key=api_key)
+        self._client = client or genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(
+                timeout=150_000,
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
+        )
 
     def _call_structured(
         self,

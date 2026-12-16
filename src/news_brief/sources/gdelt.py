@@ -102,6 +102,7 @@ class GDELTNewsSource:
         self.max_retries = max_retries
         self._client = client
         self._last_request_ts: float | None = None
+        self._consecutive_network_errors = 0
 
     def _respect_rate_limit(self) -> None:
         if self._last_request_ts is not None and self.min_interval_seconds > 0:
@@ -121,7 +122,7 @@ class GDELTNewsSource:
         max_articles: int,
     ) -> list[RawArticle]:
         query = domain.gdelt_query.strip()
-        if not query:
+        if not query or self._consecutive_network_errors >= 2:
             return []
 
         params = {
@@ -151,10 +152,15 @@ class GDELTNewsSource:
                     with httpx.Client(timeout=self.timeout_seconds, follow_redirects=True) as client:
                         resp = client.get(GDELT_DOC_URL, params=params, headers=headers)
             except httpx.HTTPError as exc:
+                self._consecutive_network_errors += 1
                 logger.warning("GDELT request failed for domain '%s': %s", domain.id, exc)
+                if self._consecutive_network_errors == 2:
+                    logger.warning("GDELT circuit breaker tripped after 2 consecutive network errors; skipping remaining domains.")
                 return []
             finally:
                 self._last_request_ts = time.monotonic()
+
+            self._consecutive_network_errors = 0
 
             if resp.status_code == 429 and attempt < self.max_retries:
                 logger.info(

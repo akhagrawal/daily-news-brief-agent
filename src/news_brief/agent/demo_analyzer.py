@@ -67,6 +67,10 @@ class DemoBriefAnalyzer:
                 by_keyword["toronto_zoning"] = c
             elif "prisma airs" in blob or "palo alto networks" in blob:
                 by_keyword["panw_airs"] = c
+            elif "breaking points" in blob or "tariff pass-through" in blob:
+                by_keyword["podcast_bp"] = c
+            elif "a16z show" in blob or "sovereign cloud" in blob:
+                by_keyword["podcast_a16z"] = c
 
         extracted: list[ExtractedFactStory] = []
 
@@ -313,6 +317,32 @@ class DemoBriefAnalyzer:
             ),
             impact="HIGH",
         )
+        _add(
+            "podcast_bp",
+            neutral_headline="Breaking Points Hosts Examine Budget Offsets, Transformer Tariffs, and Grid Cost Rules",
+            key_facts=[
+                "Hosts Krystal Ball and Saagar Enjeti reviewed Senate Appropriations Committee funding timelines and defense-versus-energy offset disputes.",
+                "Program panelists cited Producer Price Index figures showing a 1.8% quarterly cost uptick for imported electrical transformers and switchgear.",
+                "Closing discussion focused on state utility regulator objections to regional cost-sharing formulas for interstate transmission.",
+            ],
+            strategic_implication=(
+                "Highlights political friction over equipment import tariffs and transmission cost allocation that directly affects data-center interconnection schedules."
+            ),
+            impact="MEDIUM",
+        )
+        _add(
+            "podcast_a16z",
+            neutral_headline="The a16z Show Hosts Detail Enterprise Shift to 62% Inference Budgets and Hybrid VPCs",
+            key_facts=[
+                "Hosts Sarah Wang and Martin Casado reported portfolio benchmarks indicating inference workloads now represent 62% of enterprise AI cloud spend versus 38% for fine-tuning.",
+                "Guest enterprise CIOs detailed strict data-residency controls driving hybrid virtual private cloud architectures.",
+                "Discussion emphasized unit-cost optimization via quantized open-weight models in regulated financial and healthcare deployments.",
+            ],
+            strategic_implication=(
+                "Confirms buyer demand is shifting from experimental training clusters toward cost-predictable, sovereign enterprise inference capacity."
+            ),
+            impact="MEDIUM",
+        )
 
         pass1 = Pass1ExtractionOutput(stories=extracted)
 
@@ -442,6 +472,10 @@ class DemoBriefAnalyzer:
                 DomainTakeaway(
                     domain_id="palo_alto_networks_news",
                     bottom_line="Palo Alto Networks is converging CyberArk machine-identity telemetry with Prisma AIRS runtime controls to defend enterprise AI agents.",
+                ),
+                DomainTakeaway(
+                    domain_id="news_podcasts",
+                    bottom_line="Commentary highlights Washington grid-permitting and equipment-tariff tradeoffs alongside rapid enterprise budget migration toward inference efficiency and hybrid VPC sovereignty.",
                 ),
             ],
             watchlist=[

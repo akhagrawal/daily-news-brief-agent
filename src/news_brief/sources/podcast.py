@@ -1,0 +1,676 @@
+"""Podcast RSS ingestion adapter with native <podcast:transcript> & Gemini audio understanding."""
+
+from __future__ import annotations
+
+import calendar
+import html
+import json
+import logging
+import re
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+from pathlib import Path
+from typing import Any
+
+import feedparser
+import httpx
+from google import genai
+from google.genai import types
+
+from news_brief.config import DomainConfig
+from news_brief.models import RawArticle
+
+logger = logging.getLogger(__name__)
+
+_USER_AGENT = "DailyStrategicBriefAgent/0.2 (+https://github.com/daily-news-brief-agent)"
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+_WHITESPACE_RE = re.compile(r"\s+")
+_SRT_INDEX_RE = re.compile(r"^\s*\d+\s*$")
+_TIMESTAMP_LINE_RE = re.compile(
+    r"^\s*(?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3}\s*-->\s*(?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3}.*$"
+)
+
+
+def _strip_html(text: str) -> str:
+    if not text:
+        return ""
+    unescaped = html.unescape(text)
+    without_tags = _HTML_TAG_RE.sub(" ", unescaped)
+    return _WHITESPACE_RE.sub(" ", without_tags).strip()
+
+
+def _parse_duration_seconds(raw: str | None) -> int | None:
+    if not raw:
+        return None
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    if cleaned.isdigit():
+        return int(cleaned)
+    parts = cleaned.split(":")
+    if len(parts) in (2, 3) and all(p.strip().isdigit() for p in parts):
+        nums = [int(p.strip()) for p in parts]
+        if len(nums) == 2:
+            return nums[0] * 60 + nums[1]
+        return nums[0] * 3600 + nums[1] * 60 + nums[2]
+    return None
+
+
+def _format_duration(seconds: int | None) -> str:
+    if not seconds or seconds <= 0:
+        return "Unknown"
+    mins = round(seconds / 60)
+    if mins < 60:
+        return f"{mins} min"
+    hours, rem = divmod(mins, 60)
+    return f"{hours}h {rem:02d}m"
+
+
+def _parse_pub_date(raw: str | None) -> datetime | None:
+    if not raw:
+        return None
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    try:
+        dt = parsedate_to_datetime(cleaned)
+        if dt.tzinfo is None:
+            return dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except (TypeError, ValueError):
+        pass
+    try:
+        dt = datetime.fromisoformat(cleaned.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            return dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
+def _clean_srt_or_vtt(raw: str) -> str:
+    """Clean SRT, WebVTT, or Podcasting 2.0 JSON transcript text into readable prose."""
+    text = raw.strip()
+    if not text:
+        return ""
+
+    if text.startswith("{") or text.startswith("["):
+        try:
+            payload = json.loads(text)
+            segments = payload.get("segments", []) if isinstance(payload, dict) else payload
+            if isinstance(segments, list):
+                lines: list[str] = []
+                for seg in segments:
+                    if not isinstance(seg, dict):
+                        continue
+                    body = str(seg.get("body") or seg.get("text") or "").strip()
+                    if not body:
+                        continue
+                    speaker = str(seg.get("speaker") or "").strip()
+                    lines.append(f"{speaker}: {body}" if speaker else body)
+                if lines:
+                    return _WHITESPACE_RE.sub(" ", " ".join(lines)).strip()
+        except ValueError:
+            pass
+
+    cleaned_lines: list[str] = []
+    skipping_vtt_header = text.lstrip("\ufeff").upper().startswith("WEBVTT")
+    for line in text.splitlines():
+        stripped = line.strip()
+        if skipping_vtt_header:
+            if not stripped:
+                skipping_vtt_header = False
+            continue
+        if not stripped:
+            continue
+        if _SRT_INDEX_RE.match(stripped):
+            continue
+        if _TIMESTAMP_LINE_RE.match(stripped):
+            continue
+        if stripped.upper().startswith(("NOTE ", "STYLE", "REGION")):
+            continue
+        cleaned_lines.append(_strip_html(stripped))
+
+    return _WHITESPACE_RE.sub(" ", " ".join(cleaned_lines)).strip()
+
+
+def _balanced_excerpt(text: str, max_chars: int = 4800) -> str:
+    """Sample beginning, middle, and ending segments when a long transcript lacks Gemini digestion."""
+    cleaned = _WHITESPACE_RE.sub(" ", text).strip()
+    if len(cleaned) <= max_chars:
+        return cleaned
+    slice_len = max(400, (max_chars - 60) // 3)
+    mid_start = max(0, (len(cleaned) // 2) - (slice_len // 2))
+    return (
+        f"{cleaned[:slice_len].strip()} "
+        f"[...] {cleaned[mid_start:mid_start + slice_len].strip()} "
+        f"[...] {cleaned[-slice_len:].strip()}"
+    )
+
+
+def _close_truncated_rss(xml_bytes: bytes) -> bytes:
+    """Safely close partially streamed podcast RSS feeds right after the last complete <item>."""
+    text = xml_bytes.decode("utf-8", errors="ignore")
+    tail = text[-300:].lower()
+    if "</rss>" in tail or "</channel>" in tail or "</feed>" in tail:
+        return xml_bytes
+    last_item_end = text.rfind("</item>")
+    if last_item_end != -1:
+        closed = text[: last_item_end + len("</item>")] + "\n</channel>\n</rss>"
+        return closed.encode("utf-8")
+    return xml_bytes
+
+
+def _localname(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1].lower() if "}" in tag else tag.lower()
+
+
+def _pick_best_transcript(candidates: list[tuple[str, str]]) -> tuple[str, str]:
+    """Choose preferred transcript format (SRT/VTT/plain/JSON before HTML)."""
+    if not candidates:
+        return "", ""
+    rank = {
+        "application/srt": 0,
+        "text/srt": 0,
+        "text/vtt": 1,
+        "text/plain": 2,
+        "application/json": 3,
+        "text/html": 9,
+    }
+    ordered = sorted(candidates, key=lambda pair: rank.get(pair[1].split(";")[0].strip().lower(), 5))
+    return ordered[0]
+
+
+def _extract_podcast_items(xml_bytes: bytes) -> list[dict[str, Any]]:
+    """Extract episode metadata, audio enclosures, and <podcast:transcript> URLs from RSS XML."""
+    safe_bytes = _close_truncated_rss(xml_bytes)
+    items: list[dict[str, Any]] = []
+
+    try:
+        root = ET.fromstring(safe_bytes)
+        for elem in root.iter():
+            if _localname(elem.tag) != "item":
+                continue
+            title = ""
+            link = ""
+            guid = ""
+            pub_raw = ""
+            desc = ""
+            encoded = ""
+            duration_raw = ""
+            enclosure_url = ""
+            enclosure_type = ""
+            transcript_candidates: list[tuple[str, str]] = []
+
+            for child in elem:
+                lname = _localname(child.tag)
+                text = (child.text or "").strip()
+                if lname == "title" and not title:
+                    title = _strip_html(text)
+                elif lname == "link" and not link:
+                    link = text
+                elif lname == "guid" and not guid:
+                    guid = text
+                elif lname == "pubdate" and not pub_raw:
+                    pub_raw = text
+                elif lname in ("description", "summary") and not desc:
+                    desc = _strip_html(text)
+                elif lname == "encoded" and not encoded:
+                    encoded = _strip_html(text)
+                elif lname == "duration" and not duration_raw:
+                    duration_raw = text
+                elif lname == "enclosure" and not enclosure_url:
+                    enclosure_url = (child.attrib.get("url") or "").strip()
+                    enclosure_type = (child.attrib.get("type") or "").strip()
+                elif lname == "transcript":
+                    t_url = (child.attrib.get("url") or "").strip()
+                    t_type = (child.attrib.get("type") or "").strip()
+                    if t_url.startswith(("http://", "https://")):
+                        transcript_candidates.append((t_url, t_type))
+
+            t_url, t_type = _pick_best_transcript(transcript_candidates)
+            resolved_desc = encoded if len(encoded) > len(desc) else desc
+            if title:
+                items.append(
+                    {
+                        "title": title,
+                        "link": link,
+                        "guid": guid,
+                        "published_at": _parse_pub_date(pub_raw),
+                        "description": resolved_desc[:1200],
+                        "duration_sec": _parse_duration_seconds(duration_raw),
+                        "enclosure_url": enclosure_url,
+                        "enclosure_type": enclosure_type,
+                        "transcript_url": t_url,
+                        "transcript_type": t_type,
+                    }
+                )
+        if items:
+            return items
+    except ET.ParseError:
+        pass
+
+    # Fallback parser if XML has minor entity issues
+    parsed = feedparser.parse(safe_bytes)
+    for entry in parsed.entries:
+        title = _strip_html(entry.get("title") or "")
+        if not title:
+            continue
+        link = (entry.get("link") or "").strip()
+        guid = (entry.get("id") or "").strip()
+        struct_time = entry.get("published_parsed") or entry.get("updated_parsed")
+        pub_dt = (
+            datetime.fromtimestamp(calendar.timegm(struct_time), tz=timezone.utc)
+            if struct_time
+            else None
+        )
+        desc = _strip_html(entry.get("summary") or entry.get("description") or "")
+        enclosures = entry.get("enclosures") or []
+        enc_url = (enclosures[0].get("href") or enclosures[0].get("url") or "").strip() if enclosures else ""
+        enc_type = (enclosures[0].get("type") or "").strip() if enclosures else ""
+
+        transcript_candidates = []
+        raw_t = entry.get("podcast_transcript")
+        if isinstance(raw_t, dict):
+            raw_t = [raw_t]
+        if isinstance(raw_t, list):
+            for t_obj in raw_t:
+                if isinstance(t_obj, dict) and str(t_obj.get("url", "")).startswith(("http://", "https://")):
+                    transcript_candidates.append(
+                        (str(t_obj["url"]).strip(), str(t_obj.get("type") or "").strip())
+                    )
+        t_url, t_type = _pick_best_transcript(transcript_candidates)
+
+        items.append(
+            {
+                "title": title,
+                "link": link,
+                "guid": guid,
+                "published_at": pub_dt,
+                "description": desc[:1200],
+                "duration_sec": _parse_duration_seconds(entry.get("itunes_duration")),
+                "enclosure_url": enc_url,
+                "enclosure_type": enc_type,
+                "transcript_url": t_url,
+                "transcript_type": t_type,
+            }
+        )
+    return items
+
+
+class PodcastRSSSource:
+    """Fetches recent podcast episodes and extracts transcripts or Gemini audio digests."""
+
+    name = "Podcast RSS & Transcripts"
+
+    def __init__(
+        self,
+        *,
+        gemini_api_key: str | None = None,
+        model: str = "gemini-4-hydrogen",
+        timeout_seconds: float = 15.0,
+        max_feed_bytes: int = 500_000,
+        max_audio_bytes: int = 120_000_000,
+        max_episodes_per_feed: int = 1,
+        min_duration_seconds: int = 180,
+        poll_interval_seconds: float = 1.5,
+        retry_wait_seconds: float = 3.0,
+        client: httpx.Client | None = None,
+        genai_client: Any | None = None,
+    ) -> None:
+        self.gemini_api_key = gemini_api_key
+        self.model = model
+        self.timeout_seconds = timeout_seconds
+        self.max_feed_bytes = max_feed_bytes
+        self.max_audio_bytes = max_audio_bytes
+        self.max_episodes_per_feed = max_episodes_per_feed
+        self.min_duration_seconds = min_duration_seconds
+        self.poll_interval_seconds = poll_interval_seconds
+        self.retry_wait_seconds = retry_wait_seconds
+        self._client = client
+        self._genai_client = genai_client
+
+    def _get_genai_client(self) -> Any | None:
+        if self._genai_client is not None:
+            return self._genai_client
+        if self.gemini_api_key:
+            self._genai_client = genai.Client(api_key=self.gemini_api_key)
+            return self._genai_client
+        return None
+
+    def _fetch_feed_head_bytes(self, url: str) -> bytes | None:
+        headers = {
+            "User-Agent": _USER_AGENT,
+            "Accept": "application/rss+xml, application/xml, text/xml",
+        }
+        try:
+            chunks: list[bytes] = []
+            total = 0
+            if self._client is not None:
+                with self._client.stream(
+                    "GET", url, headers=headers, timeout=self.timeout_seconds, follow_redirects=True
+                ) as resp:
+                    resp.raise_for_status()
+                    for chunk in resp.iter_bytes():
+                        chunks.append(chunk)
+                        total += len(chunk)
+                        if total >= self.max_feed_bytes:
+                            break
+            else:
+                with httpx.Client(timeout=self.timeout_seconds, follow_redirects=True) as client:
+                    with client.stream("GET", url, headers=headers) as resp:
+                        resp.raise_for_status()
+                        for chunk in resp.iter_bytes():
+                            chunks.append(chunk)
+                            total += len(chunk)
+                            if total >= self.max_feed_bytes:
+                                break
+            return b"".join(chunks)
+        except httpx.HTTPError as exc:
+            logger.warning("Failed to stream podcast RSS %s: %s", url, exc)
+            return None
+
+    def _fetch_text(self, url: str) -> str:
+        headers = {"User-Agent": _USER_AGENT}
+        try:
+            if self._client is not None:
+                resp = self._client.get(
+                    url, headers=headers, timeout=self.timeout_seconds, follow_redirects=True
+                )
+            else:
+                with httpx.Client(timeout=self.timeout_seconds, follow_redirects=True) as client:
+                    resp = client.get(url, headers=headers)
+            resp.raise_for_status()
+            return resp.text
+        except httpx.HTTPError as exc:
+            logger.warning("Failed to fetch podcast transcript %s: %s", url, exc)
+            return ""
+
+    def _download_audio_to_file(self, url: str, target_path: Path) -> bool:
+        headers = {"User-Agent": _USER_AGENT}
+        read_timeout = max(self.timeout_seconds, 60.0)
+        try:
+            written = 0
+            if self._client is not None:
+                with self._client.stream(
+                    "GET", url, headers=headers, timeout=read_timeout, follow_redirects=True
+                ) as resp:
+                    resp.raise_for_status()
+                    content_len = resp.headers.get("content-length")
+                    if content_len and content_len.isdigit() and int(content_len) > self.max_audio_bytes:
+                        logger.info("Skipping podcast audio %s (size %s > cap).", url, content_len)
+                        return False
+                    with target_path.open("wb") as fh:
+                        for chunk in resp.iter_bytes(chunk_size=65536):
+                            written += len(chunk)
+                            if written > self.max_audio_bytes:
+                                logger.info("Aborted podcast audio download exceeding max_audio_bytes.")
+                                return False
+                            fh.write(chunk)
+            else:
+                with httpx.Client(timeout=read_timeout, follow_redirects=True) as client:
+                    with client.stream("GET", url, headers=headers) as resp:
+                        resp.raise_for_status()
+                        content_len = resp.headers.get("content-length")
+                        if (
+                            content_len
+                            and content_len.isdigit()
+                            and int(content_len) > self.max_audio_bytes
+                        ):
+                            logger.info("Skipping podcast audio %s (size %s > cap).", url, content_len)
+                            return False
+                        with target_path.open("wb") as fh:
+                            for chunk in resp.iter_bytes(chunk_size=65536):
+                                written += len(chunk)
+                                if written > self.max_audio_bytes:
+                                    logger.info("Aborted podcast audio download exceeding max_audio_bytes.")
+                                    return False
+                                fh.write(chunk)
+            return written > 0
+        except (httpx.HTTPError, OSError) as exc:
+            logger.warning("Podcast audio download failed for %s: %s", url, exc)
+            return False
+
+    def _digest_prompt(self, *, show_name: str, episode_title: str, show_notes: str) -> str:
+        return (
+            f"You are preparing a detailed, neutral intelligence digest of the podcast episode below.\n"
+            f"Show: {show_name}\n"
+            f"Episode Title: {episode_title}\n"
+            f"Show Notes: {show_notes}\n\n"
+            "Instructions:\n"
+            "1. Cover EVERY major news topic, segment, argument, data point, date, and prediction discussed "
+            "across the full episode from start to finish.\n"
+            "2. Skip sponsor/ad reads and promotional housekeeping.\n"
+            "3. Strictly attribute opinions, analyses, and disputed claims to the speaking hosts and guests "
+            "(by name when clear from audio/transcript or show notes).\n"
+            "4. Strip sensationalism or clickbait framing and write crisp, factual bulleted/paragraphed notes "
+            "totaling roughly 3,200 to 4,400 characters."
+        )
+
+    def _generate_with_retry(self, gclient: Any, contents: Any) -> str:
+        last_exc: Exception | None = None
+        for attempt in range(2):
+            try:
+                resp = gclient.models.generate_content(
+                    model=self.model,
+                    contents=contents,
+                    config=types.GenerateContentConfig(temperature=0.1),
+                )
+                return (getattr(resp, "text", None) or "").strip()
+            except Exception as exc:
+                last_exc = exc
+                if attempt == 0 and self.retry_wait_seconds > 0:
+                    time.sleep(self.retry_wait_seconds)
+        if last_exc:
+            raise last_exc
+        return ""
+
+    def _digest_text_with_gemini(
+        self,
+        transcript_text: str,
+        *,
+        show_name: str,
+        episode_title: str,
+        show_notes: str,
+    ) -> str:
+        gclient = self._get_genai_client()
+        if gclient is None:
+            return ""
+        prompt = self._digest_prompt(
+            show_name=show_name, episode_title=episode_title, show_notes=show_notes
+        )
+        full_prompt = f"{prompt}\n\nFULL EPISODE TRANSCRIPT:\n{transcript_text[:120_000]}"
+        try:
+            return self._generate_with_retry(gclient, full_prompt)
+        except Exception as exc:
+            logger.warning("Gemini transcript digest failed for %s (%s): %s", show_name, episode_title, exc)
+            return ""
+
+    def _digest_audio_with_gemini(
+        self,
+        audio_url: str,
+        audio_mime: str,
+        *,
+        show_name: str,
+        episode_title: str,
+        show_notes: str,
+    ) -> str:
+        gclient = self._get_genai_client()
+        if gclient is None or not audio_url:
+            return ""
+
+        mime = (audio_mime or "audio/mpeg").split(";")[0].strip().lower()
+        if not mime.startswith("audio/"):
+            mime = "audio/mpeg"
+        ext = ".m4a" if "mp4" in mime or "m4a" in mime else ".mp3"
+
+        uploaded_name: str | None = None
+        try:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp_path = Path(tmpdir) / f"episode{ext}"
+                if not self._download_audio_to_file(audio_url, tmp_path):
+                    return ""
+
+                uploaded = gclient.files.upload(
+                    file=str(tmp_path),
+                    config=types.UploadFileConfig(mime_type=mime),
+                )
+                uploaded_name = getattr(uploaded, "name", None)
+
+                deadline = time.monotonic() + 45.0
+                while uploaded_name:
+                    state = getattr(getattr(uploaded, "state", None), "name", "ACTIVE")
+                    if state == "ACTIVE":
+                        break
+                    if state == "FAILED":
+                        raise RuntimeError(f"Gemini File API processing FAILED for {uploaded_name}")
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(f"Gemini File API processing timed out for {uploaded_name}")
+                    if self.poll_interval_seconds > 0:
+                        time.sleep(self.poll_interval_seconds)
+                    uploaded = gclient.files.get(name=uploaded_name)
+
+                prompt = self._digest_prompt(
+                    show_name=show_name, episode_title=episode_title, show_notes=show_notes
+                )
+                return self._generate_with_retry(gclient, [prompt, uploaded])
+        except Exception as exc:
+            logger.warning(
+                "Gemini audio digest failed for %s (%s): %s; falling back to show notes.",
+                show_name,
+                episode_title,
+                exc,
+            )
+            return ""
+        finally:
+            if uploaded_name:
+                try:
+                    gclient.files.delete(name=uploaded_name)
+                except Exception as exc:
+                    logger.debug("Cleanup of Gemini file %s skipped: %s", uploaded_name, exc)
+
+    def fetch_domain(
+        self,
+        domain: DomainConfig,
+        *,
+        lookback_hours: int,
+        max_articles: int,
+    ) -> list[RawArticle]:
+        if not domain.rss_feeds:
+            return []
+
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=max(1, lookback_hours))
+        collected: list[RawArticle] = []
+
+        for feed_cfg in domain.rss_feeds:
+            if len(collected) >= max_articles:
+                break
+
+            xml_bytes = self._fetch_feed_head_bytes(feed_cfg.url)
+            if not xml_bytes:
+                continue
+
+            items = _extract_podcast_items(xml_bytes)
+            if not items:
+                continue
+
+            items.sort(
+                key=lambda it: it["published_at"] or datetime.min.replace(tzinfo=timezone.utc),
+                reverse=True,
+            )
+            non_trailers = [
+                it
+                for it in items
+                if it["duration_sec"] is None or it["duration_sec"] >= self.min_duration_seconds
+            ]
+            pool = non_trailers or items
+            fresh = [
+                it for it in pool if it["published_at"] is None or it["published_at"] >= cutoff
+            ]
+            chosen = (fresh or pool)[: self.max_episodes_per_feed]
+
+            for ep in chosen:
+                title = ep["title"]
+                link = ep["link"] if ep["link"].startswith(("http://", "https://")) else ""
+                enc_url = (
+                    ep["enclosure_url"]
+                    if ep["enclosure_url"].startswith(("http://", "https://"))
+                    else ""
+                )
+                resolved_url = link or enc_url
+                if not resolved_url:
+                    continue
+
+                show_notes = ep["description"]
+                dur_str = _format_duration(ep["duration_sec"])
+                mode_label = "Show Notes"
+                body_text = ""
+
+                # Tier 1: Native <podcast:transcript> tag
+                if ep["transcript_url"]:
+                    raw_tr = self._fetch_text(ep["transcript_url"])
+                    cleaned_tr = _clean_srt_or_vtt(raw_tr)
+                    if len(cleaned_tr) >= 400:
+                        if len(cleaned_tr) <= 5000:
+                            body_text = cleaned_tr
+                            mode_label = "RSS Transcript (Verbatim)"
+                        else:
+                            digest = self._digest_text_with_gemini(
+                                cleaned_tr,
+                                show_name=feed_cfg.name,
+                                episode_title=title,
+                                show_notes=show_notes,
+                            )
+                            if digest:
+                                body_text = digest
+                                mode_label = "RSS Transcript + Gemini Digest"
+                            else:
+                                body_text = _balanced_excerpt(cleaned_tr, max_chars=4800)
+                                mode_label = "RSS Transcript (Excerpt)"
+
+                # Tier 2: Official MP3 audio enclosure -> Gemini Files API
+                if not body_text and enc_url:
+                    audio_digest = self._digest_audio_with_gemini(
+                        enc_url,
+                        ep["enclosure_type"],
+                        show_name=feed_cfg.name,
+                        episode_title=title,
+                        show_notes=show_notes,
+                    )
+                    if audio_digest:
+                        body_text = audio_digest
+                        mode_label = "MP3 Audio (Gemini Multimodal Digest)"
+
+                # Tier 3: Show notes fallback
+                if not body_text:
+                    body_text = show_notes
+
+                header = (
+                    f"Show: {feed_cfg.name}\n"
+                    f"Episode: {title}\n"
+                    f"Duration: {dur_str}\n"
+                    f"Transcript Mode: {mode_label}"
+                )
+                combined_content = f"{header}\n\n{body_text}".strip()[:6500]
+
+                collected.append(
+                    RawArticle(
+                        title=title,
+                        description=show_notes[:1200],
+                        content=combined_content,
+                        url=resolved_url,
+                        source_name=feed_cfg.name,
+                        published_at=ep["published_at"],
+                        domain_id=domain.id,
+                        domain_name=domain.name,
+                        provider="podcast",
+                    )
+                )
+
+                if len(collected) >= max_articles:
+                    break
+
+        return collected[:max_articles]

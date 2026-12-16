@@ -59,12 +59,17 @@ def run_daily_brief(
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    fact_model = env.gemini_fact_model or config.llm.fact_extraction_model
+    synthesis_model = env.gemini_synthesis_model or config.llm.synthesis_model
+
     # 1. Ingest news across all configured strategic domains
     logger.info("Stage 1/6: Ingesting news articles (demo=%s)...", demo)
     raw_articles, providers_used = ingest_articles(
         config,
         newsapi_key=env.newsapi_key,
         guardian_api_key=env.guardian_api_key,
+        gemini_api_key=env.gemini_api_key,
+        podcast_model=fact_model,
         demo=demo,
     )
     if not raw_articles:
@@ -113,8 +118,6 @@ def run_daily_brief(
 
     # 3. Analyze with Gemini 2-pass agent (or offline DemoBriefAnalyzer in demo mode without key)
     should_use_gemini = (not demo) or (use_gemini_in_demo and bool(env.gemini_api_key))
-    fact_model = env.gemini_fact_model or config.llm.fact_extraction_model
-    synthesis_model = env.gemini_synthesis_model or config.llm.synthesis_model
 
     if should_use_gemini:
         if not env.gemini_api_key:

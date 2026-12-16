@@ -92,6 +92,35 @@ def test_enrich_clusters_with_full_text_populates_content_and_handles_403() -> N
     assert article_blocked.content == ""
 
 
+def test_enrich_clusters_skips_podcast_articles() -> None:
+    podcast_article = RawArticle(
+        title="Tech Brew Ride Home: Cloud Inference",
+        description="Episode notes",
+        content="Show: Tech Brew Ride Home\n\nDetailed transcript digest.",
+        url="https://cdn.example.com/ridehome.mp3",
+        source_name="Tech Brew Ride Home",
+        domain_id="news_podcasts",
+        domain_name="News Podcasts",
+        provider="podcast",
+    )
+    cluster = StoryCluster(
+        cluster_id="pod_01",
+        domain_id="news_podcasts",
+        domain_name="News Podcasts",
+        canonical_title=podcast_article.title,
+        articles=[podcast_article],
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"Should not scrape podcast URL: {request.url}")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    enriched = enrich_clusters_with_full_text([cluster], client=client)
+
+    assert enriched == 0
+    assert podcast_article.content == "Show: Tech Brew Ride Home\n\nDetailed transcript digest."
+
+
 def test_evaluate_brief_passes_clean_deep_brief_and_flags_biased_terms() -> None:
     config = load_brief_config()
     articles, providers = ingest_articles(config, demo=True)

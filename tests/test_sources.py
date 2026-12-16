@@ -96,7 +96,7 @@ def test_rss_source_parses_xml_and_strips_html() -> None:
 
 def test_demo_source_covers_all_configured_domains_and_isolates_first_party_blogs() -> None:
     config: BriefConfig = load_brief_config()
-    assert len(config.domains) == 10
+    assert len(config.domains) == 11
 
     first_party_names = {
         "OpenAI News",
@@ -111,6 +111,16 @@ def test_demo_source_covers_all_configured_domains_and_isolates_first_party_blog
     blogs_domain = next(d for d in config.domains if d.id == "frontier_labs_tech_blogs")
     assert blogs_domain.section_type == "first_party_blog"
     assert {f.name for f in blogs_domain.rss_feeds} == first_party_names
+
+    podcasts_domain = next(d for d in config.domains if d.id == "news_podcasts")
+    assert podcasts_domain.section_type == "podcast"
+    assert podcasts_domain.max_stories == 4
+    assert {f.name for f in podcasts_domain.rss_feeds} == {
+        "Breaking Points",
+        "Tech Brew Ride Home",
+        "The a16z Show",
+        "The Daily (NYT)",
+    }
 
     for domain in config.domains:
         if domain.section_type == "news":
@@ -467,5 +477,259 @@ def test_ingest_articles_respects_per_domain_lookback_and_required_keywords() ->
     assert mock_rss.call_args.kwargs["lookback_hours"] == 72
     assert len(articles) == 1
     assert articles[0].url == kept.url
+
+
+def test_podcast_source_parses_truncated_xml_uses_srt_transcript_and_skips_trailer() -> None:
+    from datetime import datetime, timedelta, timezone
+    from email.utils import format_datetime
+
+    from news_brief.sources.podcast import PodcastRSSSource
+
+    now = datetime.now(timezone.utc)
+    pub_trailer = format_datetime(now - timedelta(hours=1))
+    pub_full = format_datetime(now - timedelta(hours=2))
+
+    # Intentionally omit closing </channel></rss> and append a partial <item> to mimic streamed truncation.
+    truncated_rss = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" '
+        'xmlns:podcast="https://podcastindex.org/namespace/1.0">'
+        "<channel><title>Breaking Points</title>"
+        f"<item><title>Show Trailer Teaser</title>"
+        f"<link>https://feeds.example.com/bp-trailer</link>"
+        f"<pubDate>{pub_trailer}</pubDate>"
+        "<itunes:duration>1:30</itunes:duration>"
+        "<description>Short promo clip.</description>"
+        '<enclosure url="https://cdn.example.com/trailer.mp3" type="audio/mpeg" length="5000" />'
+        "</item>"
+        f"<item><title>Full Episode: Tariffs and Permitting Debate</title>"
+        f"<link>https://feeds.example.com/bp-ep1</link>"
+        f"<pubDate>{pub_full}</pubDate>"
+        "<itunes:duration>48:15</itunes:duration>"
+        "<description>Show notes summary of full episode.</description>"
+        '<enclosure url="https://cdn.example.com/ep1.mp3" type="audio/mpeg" length="45000000" />'
+        '<podcast:transcript url="https://feeds.example.com/ep1.srt" type="application/srt" />'
+        "</item>"
+        "<item><title>Truncated Older Item"
+    ).encode("utf-8")
+
+    srt_body = (
+        "1\n00:00:01,000 --> 00:00:06,000\n"
+        "Welcome to Breaking Points. Today we examine Senate budget negotiations and appropriations timelines.\n\n"
+        "2\n00:00:07,000 --> 00:00:14,000\n"
+        "In the second segment, panelists track manufacturing input prices and electric grid transformer costs.\n\n"
+        "3\n00:00:15,000 --> 00:00:22,000\n"
+        "In the third segment, state utility commissioners discuss high-voltage transmission cost-sharing rules.\n\n"
+        "4\n00:00:23,000 --> 00:00:30,000\n"
+        "Congressional aides noted formal markup begins Thursday afternoon with bi-partisan sponsors aligned.\n"
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.endswith("feed.xml"):
+            return httpx.Response(200, content=truncated_rss)
+        if url.endswith("ep1.srt"):
+            return httpx.Response(200, text=srt_body)
+        raise AssertionError(f"Unexpected HTTP request: {url}")
+
+    domain = DomainConfig(
+        id="news_podcasts",
+        name="News Podcasts",
+        short_label="Podcasts",
+        section_type="podcast",
+        max_stories=4,
+        rss_feeds=[RSSFeedConfig(name="Breaking Points", url="https://feeds.example.com/feed.xml")],
+    )
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    source = PodcastRSSSource(client=client, min_duration_seconds=180)
+    articles = source.fetch_domain(domain, lookback_hours=72, max_articles=4)
+
+    assert len(articles) == 1
+    assert articles[0].provider == "podcast"
+    assert articles[0].source_name == "Breaking Points"
+    assert articles[0].title == "Full Episode: Tariffs and Permitting Debate"
+    assert articles[0].url == "https://feeds.example.com/bp-ep1"
+    assert "Transcript Mode: RSS Transcript (Verbatim)" in articles[0].content
+    assert "00:00:01,000 -->" not in articles[0].content
+    assert "Senate budget negotiations" in articles[0].content
+
+
+def test_podcast_source_enclosure_fallback_and_gemini_audio_upload() -> None:
+    from datetime import datetime, timedelta, timezone
+    from email.utils import format_datetime
+    from types import SimpleNamespace
+
+    from news_brief.sources.podcast import PodcastRSSSource
+
+    now = datetime.now(timezone.utc)
+    pub = format_datetime(now - timedelta(hours=3))
+    # Tech Brew Ride Home style: empty <link> tag, audio in <enclosure>, no <podcast:transcript>.
+    rss_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">'
+        "<channel><title>Tech Brew Ride Home</title>"
+        "<item><title>AI Inference Costs and Cloud Capex</title>"
+        "<link></link>"
+        f"<pubDate>{pub}</pubDate>"
+        "<itunes:duration>18:40</itunes:duration>"
+        "<description>Daily roundup of enterprise AI infrastructure news.</description>"
+        '<enclosure url="https://cdn.example.com/ridehome.mp3" type="audio/mpeg" length="12345" />'
+        "</item></channel></rss>"
+    ).encode("utf-8")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.endswith("ridehome.xml"):
+            return httpx.Response(200, content=rss_xml)
+        if url.endswith("ridehome.mp3"):
+            return httpx.Response(200, content=b"ID3-fake-mp3-audio-payload", headers={"content-length": "25"})
+        raise AssertionError(f"Unexpected HTTP request: {url}")
+
+    deleted_names: list[str] = []
+    polled_names: list[str] = []
+    uploaded_calls: list[dict[str, object]] = []
+
+    class _FakeFiles:
+        def upload(self, *, file: str, config: object) -> SimpleNamespace:
+            uploaded_calls.append({"file": file, "config": config})
+            return SimpleNamespace(name="files/audio-123", state=SimpleNamespace(name="PROCESSING"))
+
+        def get(self, *, name: str) -> SimpleNamespace:
+            polled_names.append(name)
+            return SimpleNamespace(name=name, state=SimpleNamespace(name="ACTIVE"))
+
+        def delete(self, *, name: str) -> None:
+            deleted_names.append(name)
+
+    class _FakeModels:
+        def generate_content(self, *, model: str, contents: object, config: object) -> SimpleNamespace:
+            return SimpleNamespace(
+                text="Segment 1: Host noted enterprise inference costs dropped 28% year-over-year."
+            )
+
+    fake_genai = SimpleNamespace(files=_FakeFiles(), models=_FakeModels())
+    domain = DomainConfig(
+        id="news_podcasts",
+        name="News Podcasts",
+        short_label="Podcasts",
+        section_type="podcast",
+        max_stories=4,
+        rss_feeds=[RSSFeedConfig(name="Tech Brew Ride Home", url="https://feeds.example.com/ridehome.xml")],
+    )
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    source = PodcastRSSSource(
+        gemini_api_key="test-key",
+        poll_interval_seconds=0.0,
+        client=client,
+        genai_client=fake_genai,
+    )
+    articles = source.fetch_domain(domain, lookback_hours=72, max_articles=4)
+
+    assert len(articles) == 1
+    assert articles[0].url == "https://cdn.example.com/ridehome.mp3"
+    assert articles[0].provider == "podcast"
+    assert "MP3 Audio (Gemini Multimodal Digest)" in articles[0].content
+    assert "enterprise inference costs dropped 28%" in articles[0].content
+    assert len(uploaded_calls) == 1
+    assert polled_names == ["files/audio-123"]
+    assert deleted_names == ["files/audio-123"]
+
+
+def test_podcast_source_falls_back_to_show_notes_when_no_key_or_download_fails() -> None:
+    from datetime import datetime, timedelta, timezone
+    from email.utils import format_datetime
+
+    from news_brief.sources.podcast import PodcastRSSSource
+
+    now = datetime.now(timezone.utc)
+    pub = format_datetime(now - timedelta(hours=4))
+    rss_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">'
+        "<channel><title>The Daily</title>"
+        "<item><title>Municipal Transit Funding Explained</title>"
+        "<link>https://www.nytimes.com/the-daily</link>"
+        f"<pubDate>{pub}</pubDate>"
+        "<itunes:duration>29:10</itunes:duration>"
+        "<description>Host Michael Barbaro examines regional subway financing and rider fare impacts.</description>"
+        '<enclosure url="https://cdn.example.com/daily.mp3" type="audio/mpeg" length="22000" />'
+        "</item></channel></rss>"
+    ).encode("utf-8")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.endswith("daily.xml"):
+            return httpx.Response(200, content=rss_xml)
+        return httpx.Response(404, text="Not Found")
+
+    domain = DomainConfig(
+        id="news_podcasts",
+        name="News Podcasts",
+        short_label="Podcasts",
+        section_type="podcast",
+        max_stories=4,
+        rss_feeds=[RSSFeedConfig(name="The Daily", url="https://feeds.example.com/daily.xml")],
+    )
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+
+    # Case 1: no API key -> immediate Show Notes fallback without audio download
+    articles_no_key = PodcastRSSSource(gemini_api_key=None, client=client).fetch_domain(
+        domain, lookback_hours=72, max_articles=4
+    )
+    assert len(articles_no_key) == 1
+    assert "Transcript Mode: Show Notes" in articles_no_key[0].content
+    assert "regional subway financing" in articles_no_key[0].content
+
+    # Case 2: API key provided, audio download returns 404 -> graceful Show Notes fallback
+    from types import SimpleNamespace
+
+    articles_404 = PodcastRSSSource(
+        gemini_api_key="test-key",
+        client=client,
+        genai_client=SimpleNamespace(),
+    ).fetch_domain(domain, lookback_hours=72, max_articles=4)
+    assert len(articles_404) == 1
+    assert "Transcript Mode: Show Notes" in articles_404[0].content
+    assert "regional subway financing" in articles_404[0].content
+
+
+def test_ingest_articles_routes_podcast_domain_to_podcast_source() -> None:
+    from unittest.mock import patch
+
+    from news_brief.models import RawArticle
+
+    podcast_domain = DomainConfig(
+        id="news_podcasts",
+        name="News Podcasts",
+        short_label="Podcasts",
+        section_type="podcast",
+        max_stories=4,
+        lookback_hours=72,
+        rss_feeds=[RSSFeedConfig(name="Breaking Points", url="https://feeds.example.com/bp.xml")],
+    )
+    cfg = BriefConfig(domains=[podcast_domain])
+    cfg.sources.enable_gdelt = False
+
+    ep_article = RawArticle(
+        title="Breaking Points Episode",
+        url="https://feeds.example.com/bp-ep1",
+        source_name="Breaking Points",
+        domain_id="news_podcasts",
+        domain_name="News Podcasts",
+        provider="podcast",
+    )
+
+    with (
+        patch("news_brief.sources.podcast.PodcastRSSSource.fetch_domain", return_value=[ep_article]) as mock_pod,
+        patch("news_brief.sources.rss.RSSNewsSource.fetch_domain") as mock_rss,
+    ):
+        articles, providers = ingest_articles(cfg, gemini_api_key="test-key", podcast_model="gemini-4-hydrogen")
+
+    mock_pod.assert_called_once()
+    mock_rss.assert_not_called()
+    assert len(articles) == 1
+    assert articles[0].provider == "podcast"
+    assert "Podcast RSS & Transcripts" in providers
+
 
 

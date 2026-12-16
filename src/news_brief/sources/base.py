@@ -37,6 +37,8 @@ def ingest_articles(
     *,
     newsapi_key: str | None = None,
     guardian_api_key: str | None = None,
+    gemini_api_key: str | None = None,
+    podcast_model: str | None = None,
     demo: bool = False,
 ) -> tuple[list[RawArticle], list[str]]:
     """Fetch articles across all configured domains using the selected source mode.
@@ -48,6 +50,7 @@ def ingest_articles(
     from news_brief.sources.gdelt import GDELTNewsSource
     from news_brief.sources.guardian import GuardianAPISource
     from news_brief.sources.newsapi import NewsAPISource
+    from news_brief.sources.podcast import PodcastRSSSource
     from news_brief.sources.rss import RSSNewsSource
 
     if demo:
@@ -65,6 +68,10 @@ def ingest_articles(
 
     mode = config.sources.mode
     rss_source = RSSNewsSource()
+    podcast_source = PodcastRSSSource(
+        gemini_api_key=gemini_api_key,
+        model=podcast_model or config.llm.fact_extraction_model,
+    )
     newsapi_source: NewsAPISource | None = None
     guardian_source: GuardianAPISource | None = (
         GuardianAPISource(api_key=guardian_api_key)
@@ -98,65 +105,78 @@ def ingest_articles(
         guardian_fetched: list[RawArticle] = []
         domain_lookback = domain.lookback_hours or config.brief.lookback_hours
 
-        if guardian_source is not None and domain.guardian_sections:
-            guardian_fetched = guardian_source.fetch_domain(
-                domain,
-                lookback_hours=domain_lookback,
-                max_articles=config.brief.max_articles_per_domain,
-            )
-            if guardian_fetched:
-                domain_articles.extend(guardian_fetched)
-                providers_used.add(guardian_source.name)
-
-        if newsapi_source is not None and domain.newsapi_query.strip():
+        if domain.section_type == "podcast":
             try:
-                fetched = newsapi_source.fetch_domain(
+                pod_fetched = podcast_source.fetch_domain(
                     domain,
                     lookback_hours=domain_lookback,
                     max_articles=config.brief.max_articles_per_domain,
                 )
-                if fetched:
-                    domain_articles.extend(fetched)
-                    providers_used.add(newsapi_source.name)
-            except SourceFetchError as exc:
-                logger.warning(
-                    "NewsAPI fetch failed for domain '%s' (%s); checking RSS fallback.",
-                    domain.id,
-                    exc,
-                )
-                if mode == "newsapi_only":
-                    raise
-
-        need_rss = (
-            mode == "rss_only"
-            or mode == "newsapi_and_rss"
-            or (mode == "newsapi_with_rss_fallback" and len(domain_articles) < 3)
-        )
-
-        if need_rss:
-            try:
-                exclude_substrings = ("theguardian.com",) if guardian_fetched else ()
-                rss_fetched = rss_source.fetch_domain(
+                if pod_fetched:
+                    domain_articles.extend(pod_fetched)
+                    providers_used.add(podcast_source.name)
+            except Exception as exc:
+                logger.warning("Podcast fetch failed for domain '%s': %s", domain.id, exc)
+        else:
+            if guardian_source is not None and domain.guardian_sections:
+                guardian_fetched = guardian_source.fetch_domain(
                     domain,
                     lookback_hours=domain_lookback,
                     max_articles=config.brief.max_articles_per_domain,
-                    exclude_url_substrings=exclude_substrings,
                 )
-                if rss_fetched:
-                    domain_articles.extend(rss_fetched)
-                    providers_used.add(rss_source.name)
-            except SourceFetchError as exc:
-                logger.warning("RSS fetch failed for domain '%s': %s", domain.id, exc)
+                if guardian_fetched:
+                    domain_articles.extend(guardian_fetched)
+                    providers_used.add(guardian_source.name)
 
-        if gdelt_source is not None and domain.gdelt_query:
-            gdelt_fetched = gdelt_source.fetch_domain(
-                domain,
-                lookback_hours=domain_lookback,
-                max_articles=config.sources.gdelt_max_articles_per_domain,
+            if newsapi_source is not None and domain.newsapi_query.strip():
+                try:
+                    fetched = newsapi_source.fetch_domain(
+                        domain,
+                        lookback_hours=domain_lookback,
+                        max_articles=config.brief.max_articles_per_domain,
+                    )
+                    if fetched:
+                        domain_articles.extend(fetched)
+                        providers_used.add(newsapi_source.name)
+                except SourceFetchError as exc:
+                    logger.warning(
+                        "NewsAPI fetch failed for domain '%s' (%s); checking RSS fallback.",
+                        domain.id,
+                        exc,
+                    )
+                    if mode == "newsapi_only":
+                        raise
+
+            need_rss = (
+                mode == "rss_only"
+                or mode == "newsapi_and_rss"
+                or (mode == "newsapi_with_rss_fallback" and len(domain_articles) < 3)
             )
-            if gdelt_fetched:
-                domain_articles.extend(gdelt_fetched)
-                providers_used.add(gdelt_source.name)
+
+            if need_rss:
+                try:
+                    exclude_substrings = ("theguardian.com",) if guardian_fetched else ()
+                    rss_fetched = rss_source.fetch_domain(
+                        domain,
+                        lookback_hours=domain_lookback,
+                        max_articles=config.brief.max_articles_per_domain,
+                        exclude_url_substrings=exclude_substrings,
+                    )
+                    if rss_fetched:
+                        domain_articles.extend(rss_fetched)
+                        providers_used.add(rss_source.name)
+                except SourceFetchError as exc:
+                    logger.warning("RSS fetch failed for domain '%s': %s", domain.id, exc)
+
+            if gdelt_source is not None and domain.gdelt_query:
+                gdelt_fetched = gdelt_source.fetch_domain(
+                    domain,
+                    lookback_hours=domain_lookback,
+                    max_articles=config.sources.gdelt_max_articles_per_domain,
+                )
+                if gdelt_fetched:
+                    domain_articles.extend(gdelt_fetched)
+                    providers_used.add(gdelt_source.name)
 
         if domain.required_keywords:
             kws = [kw.strip().lower() for kw in domain.required_keywords if kw.strip()]

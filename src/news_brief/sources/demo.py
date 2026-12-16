@@ -379,6 +379,46 @@ def _build_demo_articles() -> list[RawArticle]:
             domain_name="Palo Alto Networks News",
             provider="demo",
         ),
+        # --- 11. News Podcasts ---
+        RawArticle(
+            title="Breaking Points: Congressional Budget Standoff, Tariff Pass-Through, and Transmission Cost Rules",
+            description=(
+                "Hosts Krystal Ball and Saagar Enjeti examined Senate appropriations negotiations, "
+                "US import-tariff cost pass-through on electrical equipment, and interstate transmission allocation."
+            ),
+            content=(
+                "Transcript digest covering three episode segments: (1) hosts Krystal Ball and Saagar Enjeti "
+                "reviewed Senate Appropriations Committee timelines and spending-offset disputes ahead of the funding "
+                "deadline; (2) panelists discussed Producer Price Index data showing a 1.8% quarterly increase in "
+                "imported transformer and switchgear costs; (3) the closing segment examined state utility commission "
+                "debates over cost allocation for high-voltage interstate transmission projects."
+            ),
+            url="https://example.com/podcasts/breaking-points-budget-tariffs-grid",
+            source_name="Breaking Points",
+            published_at=now - timedelta(hours=3),
+            domain_id="news_podcasts",
+            domain_name="News Podcasts",
+            provider="demo",
+        ),
+        RawArticle(
+            title="The a16z Show: Enterprise AI Inference Unit Economics and Sovereign Cloud Demand",
+            description=(
+                "Hosts Sarah Wang and Martin Casado analyzed shifting enterprise AI inference budgets, "
+                "open-weight model deployment inside regulated sectors, and regional sovereign-compute procurement."
+            ),
+            content=(
+                "Audio transcript digest covering two episode segments: (1) hosts Sarah Wang and Martin Casado cited "
+                "enterprise portfolio survey data showing production inference workloads now represent 62% of corporate "
+                "AI cloud spend versus 38% for model fine-tuning; (2) guest CIO discussions emphasized strict data-residency "
+                "mandates accelerating hybrid VPC deployments across European financial and healthcare enterprises."
+            ),
+            url="https://example.com/podcasts/a16z-show-inference-sovereign-cloud",
+            source_name="The a16z Show",
+            published_at=now - timedelta(hours=2),
+            domain_id="news_podcasts",
+            domain_name="News Podcasts",
+            provider="demo",
+        ),
     ]
 
 

@@ -105,7 +105,7 @@ def _fetch_single_article(
     client: httpx.Client | None = None,
 ) -> tuple[str, str]:
     """Fetch a single article URL and return (url, extracted_text)."""
-    if article.provider == "demo" or not article.url.startswith(("http://", "https://")):
+    if article.provider in ("demo", "podcast") or not article.url.startswith(("http://", "https://")):
         return article.url, ""
     if len(article.content) >= 1200:
         return article.url, ""

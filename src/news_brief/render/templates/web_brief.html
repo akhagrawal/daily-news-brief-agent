@@ -736,6 +736,19 @@
       margin: 0 0 7px 0;
     }
 
+    .section-podcast-note {
+      display: inline-block;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--med-ink);
+      background: var(--med-bg);
+      padding: 2.5px 8px;
+      border-radius: 5px;
+      margin: 0 0 7px 0;
+    }
+
     .domain-takeaway {
       font-family: "Newsreader", Georgia, serif;
       font-style: italic;
@@ -797,6 +810,7 @@
     .pill-corr { background: var(--corr-bg); color: var(--corr-ink); }
     .pill-single { background: var(--surface-subtle); color: var(--ink-muted); }
     .pill-vendor { background: var(--horizon-bg); color: var(--horizon-ink); }
+    .pill-podcast { background: var(--med-bg); color: var(--med-ink); }
 
     .mark-read-btn {
       background: transparent;
@@ -1235,6 +1249,8 @@
             <h3>{{ section.domain_name }}</h3>
             {% if section.section_type == "first_party_blog" %}
             <p class="section-source-note">First-Party Lab / Vendor Blogs · Non-Objective Source</p>
+            {% elif section.section_type == "podcast" %}
+            <p class="section-podcast-note">Podcast Episode Digests · Commentary &amp; Analysis</p>
             {% endif %}
             <p class="domain-takeaway">{{ section.bottom_line }}</p>
           </div>
@@ -1257,6 +1273,8 @@
 
                 {% if section.section_type == "first_party_blog" %}
                 <span class="pill pill-vendor">First-Party Post</span>
+                {% elif section.section_type == "podcast" %}
+                <span class="pill pill-podcast">Podcast Digest</span>
                 {% elif story.verification_status == "CORROBORATED" %}
                 <span class="pill pill-corr">Corroborated</span>
                 {% else %}

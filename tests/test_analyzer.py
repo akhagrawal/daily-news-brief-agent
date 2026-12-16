@@ -4,15 +4,17 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from news_brief.agent.analyzer import GeminiBriefAnalyzer
+from news_brief.agent.analyzer import GeminiBriefAnalyzer, assemble_daily_brief
 from news_brief.agent.demo_analyzer import DemoBriefAnalyzer
-from news_brief.config import load_brief_config
+from news_brief.config import BriefConfig, DomainConfig, load_brief_config
 from news_brief.models import (
     CrossDomainConnection,
     DomainTakeaway,
     ExtractedFactStory,
     Pass1ExtractionOutput,
     Pass2SynthesisOutput,
+    RawArticle,
+    StoryCluster,
     WatchlistItem,
 )
 from news_brief.pipeline.dedup import cluster_articles
@@ -189,7 +191,7 @@ def test_gemini_analyzer_runs_two_passes_and_preserves_verified_urls() -> None:
     assert blog_story.domain_id == "frontier_labs_tech_blogs"
 
 
-def test_demo_analyzer_produces_complete_ten_domain_brief() -> None:
+def test_demo_analyzer_produces_complete_eleven_domain_brief() -> None:
     config = load_brief_config()
     isolated_ids = {d.id for d in config.domains if d.section_type != "news"}
     articles, providers = ingest_articles(config, demo=True)
@@ -203,17 +205,18 @@ def test_demo_analyzer_produces_complete_ten_domain_brief() -> None:
         brief_date="2026-12-06",
     )
 
-    assert len(brief.domain_sections) == 10
+    assert len(brief.domain_sections) == 11
     section_types = {sec.domain_id: sec.section_type for sec in brief.domain_sections}
     assert section_types["frontier_labs_tech_blogs"] == "first_party_blog"
     assert section_types["nyc_news"] == "dedicated_topic"
     assert section_types["toronto_news"] == "dedicated_topic"
     assert section_types["palo_alto_networks_news"] == "dedicated_topic"
+    assert section_types["news_podcasts"] == "podcast"
     assert section_types["ai_cloud_compute"] == "news"
     assert len(brief.executive_snapshot) >= 3
     assert len(brief.cross_domain_connections) >= 3
     assert brief.metadata.corroborated_story_count == 4
-    assert brief.metadata.total_stories_published == 15
+    assert brief.metadata.total_stories_published == 17
 
 
 def test_gemini_analyzer_reclassifies_domain_and_includes_rigor_prompts() -> None:
@@ -381,5 +384,114 @@ def test_gemini_analyzer_reclassifies_domain_and_includes_rigor_prompts() -> Non
     assert "STRICTLY preserve attribution" in str(pass2_call["config"].system_instruction)
     assert "QUALITY OVER QUOTA" in str(pass2_call["config"].system_instruction)
     assert "EXACT DOMAIN ACCURACY" in str(pass2_call["config"].system_instruction)
+
+
+def test_assemble_daily_brief_respects_per_domain_max_stories_override() -> None:
+    core_domain = DomainConfig(
+        id="ai_cloud_compute",
+        name="AI, Cloud & Compute Infrastructure",
+        short_label="AI & Cloud",
+        section_type="news",
+    )
+    podcast_domain = DomainConfig(
+        id="news_podcasts",
+        name="News Podcasts",
+        short_label="Podcasts",
+        section_type="podcast",
+        max_stories=4,
+    )
+    config = BriefConfig(domains=[core_domain, podcast_domain])
+    config.brief.max_stories_per_domain_in_brief = 3
+
+    clusters: list[StoryCluster] = []
+    stories: list[ExtractedFactStory] = []
+    for dom in (core_domain, podcast_domain):
+        for idx in range(1, 5):
+            cid = f"{dom.id}_{idx}"
+            art = RawArticle(
+                title=f"{dom.short_label} Episode {idx}",
+                url=f"https://example.com/{cid}",
+                source_name=f"Source {idx}",
+                domain_id=dom.id,
+                domain_name=dom.name,
+                provider="podcast" if dom.section_type == "podcast" else "rss",
+            )
+            clusters.append(
+                StoryCluster(
+                    cluster_id=cid,
+                    domain_id=dom.id,
+                    domain_name=dom.name,
+                    canonical_title=art.title,
+                    articles=[art],
+                )
+            )
+            stories.append(
+                ExtractedFactStory(
+                    cluster_id=cid,
+                    domain_id=dom.id,
+                    neutral_headline=f"{dom.short_label} Headline {idx}",
+                    key_facts=[f"Verified fact {idx}.", f"Second metric {idx}."],
+                    detailed_analysis=[f"Paragraph 1 for {cid}.", f"Paragraph 2 for {cid}.", f"Paragraph 3 for {cid}."],
+                    strategic_implication=f"Strategic takeaway {idx}.",
+                    verification_status="SINGLE_SOURCE",
+                    impact="MEDIUM",
+                )
+            )
+
+    pass1 = Pass1ExtractionOutput(stories=stories)
+    pass2 = Pass2SynthesisOutput(
+        executive_snapshot=[
+            "Core cap remains 3 while News Podcasts permits 4 episodes.",
+            "Podcast section preserves single-source episodes independently.",
+            "Story assembly ranks items by impact within per-domain caps.",
+        ],
+        cross_domain_connections=[
+            CrossDomainConnection(
+                title="Inference Economics",
+                connected_domains=["AI, Cloud & Compute Infrastructure", "News Podcasts"],
+                linked_headlines=["AI & Cloud Headline 1", "Podcasts Headline 1"],
+                synthesis="Podcast commentary mirrors enterprise AI infrastructure capex reporting.",
+                strategist_takeaway="Align quarterly inference pricing assumptions.",
+                time_horizon="IMMEDIATE (0-3M)",
+            )
+        ],
+        domain_takeaways=[
+            DomainTakeaway(domain_id="ai_cloud_compute", bottom_line="Core infrastructure update."),
+            DomainTakeaway(domain_id="news_podcasts", bottom_line="All four podcast episodes included."),
+        ],
+        watchlist=[
+            WatchlistItem(
+                catalyst="Quarterly Inference Pricing Review",
+                domain="AI, Cloud & Compute Infrastructure",
+                expected_window="30 days",
+                strategic_trigger="Benchmark unit token cost against episode guidance.",
+            ),
+            WatchlistItem(
+                catalyst="Podcast Episode Coverage Cadence Check",
+                domain="News Podcasts",
+                expected_window="Weekly",
+                strategic_trigger="Verify all four configured shows maintain transcript extraction parity.",
+            ),
+        ],
+    )
+
+    brief = assemble_daily_brief(
+        config=config,
+        clusters=clusters,
+        pass1=pass1,
+        pass2=pass2,
+        total_articles_ingested=8,
+        sources_used=["RSS", "Podcast RSS & Transcripts"],
+        models_used=["test-model"],
+        mode="demo",
+        brief_date="2026-12-16",
+    )
+
+    sections = {s.domain_id: s for s in brief.domain_sections}
+    assert len(sections["ai_cloud_compute"].stories) == 3
+    assert len(sections["news_podcasts"].stories) == 4
+    assert sections["news_podcasts"].section_type == "podcast"
+    assert brief.metadata.total_stories_published == 7
+
 
 

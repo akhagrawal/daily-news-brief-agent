@@ -322,6 +322,20 @@
       margin-bottom: 3pt;
     }
 
+    .domain-podcast-note {
+      display: inline-block;
+      font-size: 6.8pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #075985;
+      background-color: #e0f2fe;
+      border: 0.5pt solid #7dd3fc;
+      border-radius: 2pt;
+      padding: 1pt 5pt;
+      margin-bottom: 3pt;
+    }
+
     .domain-bottom-line {
       font-size: 8.4pt;
       font-style: italic;
@@ -431,6 +445,12 @@
       background-color: #fef3c7;
       color: #92400e;
       border: 0.5pt solid #f59e0b;
+    }
+
+    .badge-podcast {
+      background-color: #e0f2fe;
+      color: #075985;
+      border: 0.5pt solid #7dd3fc;
     }
 
     .fact-list {
@@ -624,6 +644,8 @@
       <h3 class="domain-name">{{ section.domain_name }}</h3>
       {% if section.section_type == "first_party_blog" %}
       <div class="domain-source-note">First-Party Lab / Vendor Announcements · Non-Objective Source</div>
+      {% elif section.section_type == "podcast" %}
+      <div class="domain-podcast-note">Podcast Episode Digests · Commentary &amp; Analysis</div>
       {% endif %}
       <p class="domain-bottom-line">Net Takeaway: {{ section.bottom_line }}</p>
     </div>
@@ -645,6 +667,8 @@
 
           {% if section.section_type == "first_party_blog" %}
           <span class="badge badge-vendor">First-Party</span>
+          {% elif section.section_type == "podcast" %}
+          <span class="badge badge-podcast">Podcast</span>
           {% elif story.verification_status == "CORROBORATED" %}
           <span class="badge badge-corroborated">Corroborated</span>
           {% else %}

@@ -274,3 +274,22 @@ domains:
         url: "https://www.paloaltonetworks.com/blog/feed/"
       - name: "Google News — Palo Alto Networks"
         url: "https://news.google.com/rss/search?q=%22Palo+Alto+Networks%22+OR+%22PAN-OS%22+OR+%22Unit+42%22+when:7d&hl=en-US&gl=US&ceid=US:en"
+
+  - id: "news_podcasts"
+    name: "News Podcasts"
+    short_label: "Podcasts"
+    section_type: "podcast"
+    lookback_hours: 72
+    max_stories: 4
+    newsapi_query: ""
+    gdelt_query: ""
+    guardian_sections: []
+    rss_feeds:
+      - name: "Breaking Points"
+        url: "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/e7fd5ae7-7621-4e41-9b85-b0ab0164b634/4c1a5135-4197-47c9-b19b-b0ab0164b667/podcast.rss"
+      - name: "Tech Brew Ride Home"
+        url: "https://feeds.megaphone.fm/ridehome"
+      - name: "The a16z Show"
+        url: "https://feeds.simplecast.com/JGE3yC0V"
+      - name: "The Daily (NYT)"
+        url: "https://feeds.simplecast.com/Sl5CSM3S"

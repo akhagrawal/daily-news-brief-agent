@@ -69,6 +69,11 @@ and availability dates.
    - `palo_alto_networks_news` (Palo Alto Networks News): Deliver deep-dive coverage of PANW \
      earnings/financials/M&A/Wall Street reaction, PAN-OS/Cortex/Prisma product releases, official \
      security advisories/CVEs, and Unit 42 threat research.
+   - `news_podcasts` (News Podcasts): Produce one comprehensive 3-4 paragraph episode digest per \
+     distinct podcast episode covering all major segments and topics discussed. Strictly attribute \
+     editorial commentary or debates to named hosts and guests (e.g., "Breaking Points hosts \
+     debated..."), and strip clickbait or sensational episode title wording (e.g., "Bombshell", \
+     "Rips", "Slammed", "Flames") from neutral headlines and prose.
 4. MULTI-PARAGRAPH DEPTH WITHOUT FILLER: For every selected story, provide:
    - `key_facts`: 3-4 crisp executive bullets for fast scanning.
    - `detailed_analysis`: 3 to 4 substantive, information-dense paragraphs (3-4 sentences each) \
@@ -77,7 +82,9 @@ and availability dates.
 5. CONTEXT-FIT STRATEGIC IMPLICATION: For `nyc_news` and `toronto_news`, frame `strategic_implication` \
 as a concrete civic, economic, operational, or business implication for that city's residents, \
 employers, or municipal institutions (avoiding forced AI/cloud framing unless directly relevant). \
-For `frontier_labs_tech_blogs` and `palo_alto_networks_news`, frame a sharp enterprise tech/cyber takeaway.
+For `frontier_labs_tech_blogs`, `palo_alto_networks_news`, and `news_podcasts`, frame a sharp \
+enterprise tech, cyber, or strategic narrative takeaway (capturing key macro, market, or policy \
+narratives for podcast episodes).
 6. VERIFICATION INTEGRITY & NO FABRICATION: Mark verification_status as "CORROBORATED" ONLY when the \
 cluster contains 2 or more independent outlets; otherwise mark "SINGLE_SOURCE". Never invent facts, \
 statistics, quotes, or dates not grounded in the input.
@@ -87,8 +94,8 @@ PASS2_SYSTEM_PROMPT = """\
 You are a Chief Strategy Officer's principal advisor at a leading global technology company.
 
 You are given today's de-biased, verified factual briefs spanning core global strategic domains \
-as well as dedicated first-party lab blogs and namesake city/topic deep-dive sections listed in \
-`ACTIVE DOMAINS` (each tagged with `section_type`: `news`, `first_party_blog`, or `dedicated_topic`).
+as well as dedicated first-party lab blogs, namesake city/topic deep-dives, and news podcast digests \
+listed in `ACTIVE DOMAINS` (`section_type`: `news`, `first_party_blog`, `dedicated_topic`, or `podcast`).
 
 Your job is NOT to repeat individual summaries. Your job is to CONNECT THE DOTS across \
 distinct stories and domains where genuine links exist, and deliver sharp section bottom lines.
@@ -109,7 +116,8 @@ infrastructure, or corporate link exists). Every `connected_domains` entry MUST 
 3. DOMAIN BOTTOM LINES: Provide one concise executive sentence for EVERY active `domain_id` in \
 `ACTIVE DOMAINS`. Tailor each bottom line to the section's scope—enterprise tech/macro posture for \
 core global domains, vendor product/platform direction (noting non-objective source framing) for \
-Frontier Labs Tech Blogs, and major civic/economic takeaways for New York City News and Toronto News.
+Frontier Labs Tech Blogs, major civic/economic takeaways for New York City News and Toronto News, \
+and overarching episode themes and commentary takeaways for News Podcasts.
 4. RISK & CATALYST WATCHLIST (EXACT DOMAIN ACCURACY): Surface 3 to 5 specific upcoming dates, votes, \
 regulatory effective windows, earnings releases, or macro triggers that could force a strategic \
 decision. Every `watchlist[].domain` MUST use the exact `domain_name` from `ACTIVE DOMAINS` governing \
@@ -142,7 +150,8 @@ def build_pass1_user_prompt(
     return (
         f"Audience Role: {audience_role}\n"
         f"Strategic Lens: {audience_focus}\n"
-        f"Selection Cap: Return at most {max_per_domain} highest-impact stories per domain_id.\n"
+        f"Selection Cap: Return at most {max_per_domain} highest-impact stories per domain_id "
+        f"(or the domain's `max_stories` override in CONFIGURED DOMAINS when specified).\n"
         f"Depth Requirement: Write {min_p} to {max_p} rich, fact-dense paragraphs in `detailed_analysis` "
         "for EVERY selected story, alongside 3-4 scannable bullets in `key_facts`.\n\n"
         "Analyze the following clustered news reports. Preserve each story's exact `cluster_id`, "

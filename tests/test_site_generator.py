@@ -91,7 +91,7 @@ def test_web_template_nests_persistent_mobile_categories_in_sticky_topbar() -> N
     assert "--topbar-height" in html
     assert "mobileJump" in html
 
-    assert len(brief.domain_sections) == 10
+    assert len(brief.domain_sections) == 11
     mobile_nav_html = html[mobile_nav_start:mobile_nav_end]
     toc_start = html.index('<aside class="toc-rail"')
     toc_end = html.index("</aside>", toc_start)
@@ -107,6 +107,8 @@ def test_web_template_nests_persistent_mobile_categories_in_sticky_topbar() -> N
 
     assert "First-Party Lab / Vendor Blogs" in html
     assert "First-Party Post" in html
+    assert "Podcast Episode Digests" in html
+    assert "Podcast Digest" in html
     assert "overflow-y: auto" in html
 
 

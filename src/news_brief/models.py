@@ -38,7 +38,7 @@ class RawArticle(BaseModel):
     published_at: datetime | None = None
     domain_id: str
     domain_name: str
-    provider: str = Field(description="Ingestion backend: newsapi, rss, or demo.")
+    provider: str = Field(description="Ingestion backend: newsapi, rss, podcast, guardian_api, gdelt, or demo.")
 
     @property
     def combined_text(self) -> str:
@@ -82,6 +82,10 @@ _OUTLET_FAMILIES = (
     "citynews",
     "ctv news",
     "cp24",
+    "breaking points",
+    "tech brew ride home",
+    "the a16z show",
+    "the daily",
 )
 
 _OUTLET_ALIASES = (
@@ -301,7 +305,7 @@ class DomainBriefSection(BaseModel):
     domain_id: str
     domain_name: str
     short_label: str
-    section_type: Literal["news", "first_party_blog", "dedicated_topic"] = "news"
+    section_type: Literal["news", "first_party_blog", "dedicated_topic", "podcast"] = "news"
     bottom_line: str
     stories: list[EnrichedBriefStory]
 

@@ -23,11 +23,12 @@ class DomainConfig(BaseModel):
     id: str
     name: str
     short_label: str
-    section_type: Literal["news", "first_party_blog", "dedicated_topic"] = "news"
+    section_type: Literal["news", "first_party_blog", "dedicated_topic", "podcast"] = "news"
     newsapi_query: str = ""
     gdelt_query: str = ""
     guardian_sections: list[str] = Field(default_factory=list)
     lookback_hours: int | None = None
+    max_stories: int | None = None
     required_keywords: list[str] = Field(default_factory=list)
     rss_feeds: list[RSSFeedConfig] = Field(default_factory=list)
 

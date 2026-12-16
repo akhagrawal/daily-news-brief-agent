@@ -53,7 +53,7 @@ def _serialize_clusters(clusters: list[StoryCluster]) -> str:
                     {
                         "source": a.source_name,
                         "published_at": a.published_at.isoformat() if a.published_at else None,
-                        "text": a.combined_text[:4500],
+                        "text": a.combined_text[:5500],
                     }
                     for a in c.articles[:3]
                 ],
@@ -136,7 +136,8 @@ def assemble_daily_brief(
         if not domain_stories:
             continue
         domain_stories.sort(key=lambda s: (_IMPACT_ORDER.get(s.impact, 3), s.neutral_headline))
-        capped = domain_stories[: config.brief.max_stories_per_domain_in_brief]
+        story_cap = domain_cfg.max_stories or config.brief.max_stories_per_domain_in_brief
+        capped = domain_stories[:story_cap]
         published_count += len(capped)
 
         domain_sections.append(
@@ -290,6 +291,7 @@ class GeminiBriefAnalyzer:
                 "domain_name": d.name,
                 "short_label": d.short_label,
                 "section_type": d.section_type,
+                "max_stories": d.max_stories or config.brief.max_stories_per_domain_in_brief,
             }
             for d in config.domains
             if d.section_type == "news"
@@ -300,6 +302,7 @@ class GeminiBriefAnalyzer:
                 "domain_name": d.name,
                 "short_label": d.short_label,
                 "section_type": d.section_type,
+                "max_stories": d.max_stories or config.brief.max_stories_per_domain_in_brief,
             }
             for d in config.domains
             if d.section_type != "news"
@@ -316,6 +319,7 @@ class GeminiBriefAnalyzer:
                     "domain_name": d.name,
                     "short_label": d.short_label,
                     "section_type": d.section_type,
+                    "max_stories": d.max_stories or config.brief.max_stories_per_domain_in_brief,
                 }
                 for d in config.domains
             ]

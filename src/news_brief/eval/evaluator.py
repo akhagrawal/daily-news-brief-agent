@@ -99,9 +99,12 @@ def _run_llm_judge(
         "synthesis quality, and business actionability. Note that `Frontier Labs Tech Blogs` intentionally "
         "isolates non-objective first-party vendor/lab announcements (do not penalize single-source "
         "provenance there; instead judge whether marketing spin was stripped and vendor claims are "
-        "strictly attributed alongside concrete specs), and dedicated topic/city sections (`New York City News`, "
+        "strictly attributed alongside concrete specs), dedicated topic/city sections (`New York City News`, "
         "`Toronto News`, `Palo Alto Networks News`) should be evaluated on deep-dive thoroughness, "
-        "neutrality, and specificity on their namesake topics. Provide specific, actionable prompt or "
+        "neutrality, and specificity on their namesake topics, and `News Podcasts` (`section_type == 'podcast'`) "
+        "intentionally summarizes commentary and analysis podcasts (do not penalize single-source episode status; "
+        "instead grade on neutralizing sensational episode titles, strictly attributing opinions to named "
+        "hosts and guests, and multi-segment episode thoroughness). Provide specific, actionable prompt or "
         "source tuning suggestions."
     )
     try:

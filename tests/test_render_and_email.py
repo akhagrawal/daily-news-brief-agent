@@ -45,46 +45,16 @@ def test_pdf_and_email_rendering(tmp_path: Path) -> None:
     assert pdf_path.name in html_body
     assert "CONNECTING THE DOTS" in plain_body
 
-    from news_brief.models import MacroMarketIndicator
-
-    brief.macro_snapshot = [
-        MacroMarketIndicator(
-            label="Fed Funds",
-            category="macro",
-            value="4.14%",
-            change="unch",
-            as_of="2026-12-11",
-            source="FRED",
-        ),
-        MacroMarketIndicator(
-            label="S&P 500",
-            category="market",
-            value="6,984.58",
-            change="-3.29%",
-            as_of="2026-12-14",
-            source="Yahoo Finance",
-        ),
-    ]
     brief_html = renderer.render_brief_html(brief)
-    email_html = renderer.render_email_html(brief, pdf_filename=pdf_path.name)
-    email_plain = renderer.render_email_plain(brief, pdf_filename=pdf_path.name)
-
-    assert "Macro &amp; Market Pulse" in brief_html
     assert "First-Party Lab / Vendor Announcements" in brief_html
     assert "First-Party" in brief_html
     assert "Podcast Episode Digests" in brief_html
     assert "badge-podcast" in brief_html
     assert 'class="story-date-meta"' in brief_html
     assert 'class="source-date"' in brief_html
-    assert "6,984.58" in brief_html
-    assert "Macro &amp; Market Pulse" in email_html
-    assert "4.14%" in email_html
-    assert "MACRO & MARKET PULSE:" in email_plain
-    assert "S&P 500: 6,984.58 (-3.29%)" in email_plain
-
-    macro_pdf_path = tmp_path / "Executive_Daily_Brief_macro.pdf"
-    renderer.render_pdf(brief, macro_pdf_path)
-    assert macro_pdf_path.exists() and macro_pdf_path.read_bytes().startswith(b"%PDF-")
+    assert "Macro &amp; Market Pulse" not in brief_html
+    assert "Macro &amp; Market Pulse" not in html_body
+    assert "MACRO & MARKET PULSE:" not in plain_body
 
 
 

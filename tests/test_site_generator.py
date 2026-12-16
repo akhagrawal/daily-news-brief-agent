@@ -112,38 +112,28 @@ def test_web_template_nests_persistent_mobile_categories_in_sticky_topbar() -> N
     assert "overflow-y: auto" in html
 
 
-def test_web_template_renders_macro_snapshot_conditionally() -> None:
-    from news_brief.models import MacroMarketIndicator
+def test_daily_brief_ignores_legacy_macro_snapshot_and_omits_macro_strip() -> None:
+    import json
+
+    from news_brief.models import DailyBrief
 
     brief = _demo_brief("2026-12-14")
-    html_empty = SiteGenerator().render_web_html(brief, archive_entries=[])
-    assert '<section class="macro-strip"' not in html_empty
-
-    brief.macro_snapshot = [
-        MacroMarketIndicator(
-            label="10Y Treasury",
-            category="macro",
-            value="4.88%",
-            change="+5 bps",
-            as_of="2026-12-11",
-            source="FRED",
-        ),
-        MacroMarketIndicator(
-            label="NVIDIA",
-            category="market",
-            value="$123.62",
-            change="-5.54%",
-            as_of="2026-12-14",
-            source="Yahoo Finance",
-        ),
+    payload = json.loads(brief.model_dump_json())
+    payload["macro_snapshot"] = [
+        {
+            "label": "10Y Treasury",
+            "category": "macro",
+            "value": "4.88%",
+            "change": "+5 bps",
+            "as_of": "2026-12-11",
+            "source": "FRED",
+        }
     ]
-    html_with_macro = SiteGenerator().render_web_html(brief, archive_entries=[])
-    assert '<section class="macro-strip"' in html_with_macro
-    assert "Macro &amp; Market Pulse" in html_with_macro
-    assert "10Y Treasury" in html_with_macro
-    assert "4.88%" in html_with_macro
-    assert "$123.62" in html_with_macro
-    assert "is-neg" in html_with_macro
+
+    restored = DailyBrief.model_validate_json(json.dumps(payload))
+    html = SiteGenerator().render_web_html(restored, archive_entries=[])
+    assert '<section class="macro-strip"' not in html
+    assert "Macro &amp; Market Pulse" not in html
 
 
 def test_date_utils_formatting_and_web_story_dates() -> None:

@@ -75,7 +75,6 @@ class SourcesConfig(BaseModel):
     enable_gdelt: bool = True
     gdelt_max_articles_per_domain: int = 6
     enable_guardian_api: bool = True
-    enable_macro_market: bool = True
 
 
 class BriefConfig(BaseModel):
@@ -104,7 +103,6 @@ class RuntimeEnv(BaseSettings):
     # NewsAPI.org / Optional Free Enrichment APIs
     newsapi_key: str | None = None
     guardian_api_key: str | None = None
-    fred_api_key: str | None = None
 
     # SMTP Email Delivery
     smtp_host: str = "smtp.gmail.com"

@@ -327,17 +327,6 @@ class BriefMetadata(BaseModel):
     mode: str = "live"
 
 
-class MacroMarketIndicator(BaseModel):
-    """One authoritative macroeconomic or market benchmark indicator."""
-
-    label: str
-    category: Literal["macro", "market"]
-    value: str
-    change: str = ""
-    as_of: str
-    source: str
-
-
 class DailyBrief(BaseModel):
     """Complete, validated daily strategic brief ready for PDF and email output."""
 
@@ -345,7 +334,6 @@ class DailyBrief(BaseModel):
     subtitle: str
     audience_role: str
     metadata: BriefMetadata
-    macro_snapshot: list[MacroMarketIndicator] = Field(default_factory=list)
     executive_snapshot: list[str]
     cross_domain_connections: list[CrossDomainConnection]
     domain_sections: list[DomainBriefSection]

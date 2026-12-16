@@ -39,7 +39,6 @@ sources:
   enable_gdelt: true
   gdelt_max_articles_per_domain: 6
   enable_guardian_api: true
-  enable_macro_market: true
 
 domains:
   - id: "ai_cloud_compute"

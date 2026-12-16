@@ -35,32 +35,6 @@
             </td>
           </tr>
 
-          <!-- Macro & Market Pulse -->
-          {% if brief.macro_snapshot %}
-          <tr>
-            <td style="padding:18px 26px 4px 26px;">
-              <div style="font-size:11px;font-weight:bold;text-transform:uppercase;letter-spacing:1.1px;color:#0f1e36;margin-bottom:8px;">
-                Macro &amp; Market Pulse
-              </div>
-              <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;border-spacing:4px;">
-                {% for row in brief.macro_snapshot | batch(5) %}
-                <tr>
-                  {% for ind in row %}
-                  <td style="background-color:#faf8f4;border:1px solid #dfd9cd;border-radius:4px;padding:7px 8px;vertical-align:top;width:20%;">
-                    <div style="font-size:10px;font-weight:bold;text-transform:uppercase;color:#64748b;margin-bottom:2px;">{{ ind.label }}</div>
-                    <div style="font-size:13px;font-weight:bold;color:#0f1e36;">{{ ind.value }}</div>
-                    {% if ind.change %}
-                    <div style="font-size:10.5px;color:{% if ind.category == 'market' and ind.change.startswith('+') %}#15803d{% elif ind.category == 'market' and ind.change.startswith('-') %}#b91c1c{% else %}#475569{% endif %};">{{ ind.change }}</div>
-                    {% endif %}
-                  </td>
-                  {% endfor %}
-                </tr>
-                {% endfor %}
-              </table>
-            </td>
-          </tr>
-          {% endif %}
-
           <!-- Executive Snapshot -->
           <tr>
             <td style="padding:22px 26px 10px 26px;">

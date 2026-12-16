@@ -333,34 +333,12 @@ def test_gemini_analyzer_reclassifies_domain_and_includes_rigor_prompts() -> Non
         client=fake_client,  # type: ignore[arg-type]
     )
 
-    from news_brief.models import MacroMarketIndicator
-
-    sample_macro = [
-        MacroMarketIndicator(
-            label="10Y Treasury",
-            category="macro",
-            value="4.88%",
-            change="+5 bps",
-            as_of="2026-12-11",
-            source="FRED",
-        ),
-        MacroMarketIndicator(
-            label="PHLX Semi (SOX)",
-            category="market",
-            value="8,886.08",
-            change="-1.18%",
-            as_of="2026-12-14",
-            source="Yahoo Finance",
-        ),
-    ]
-
     brief = analyzer.analyze(
         config=config,
         clusters=clusters,
         total_articles_ingested=len(articles),
         sources_used=providers,
         brief_date="2026-12-14",
-        macro_snapshot=sample_macro,
     )
 
     sections_by_id = {sec.domain_id: sec for sec in brief.domain_sections}
@@ -370,7 +348,6 @@ def test_gemini_analyzer_reclassifies_domain_and_includes_rigor_prompts() -> Non
     assert sections_by_id["ai_cloud_compute"].stories[0].neutral_headline == "Fallback Domain Story"
     assert sections_by_id["ai_cloud_compute"].stories[0].domain_id == "ai_cloud_compute"
     assert sections_by_id["palo_alto_networks_news"].section_type == "dedicated_topic"
-    assert brief.macro_snapshot == sample_macro
 
     pass1_core_call = fake_models.calls[0]
     pass1_ded_call = fake_models.calls[1]
@@ -378,8 +355,6 @@ def test_gemini_analyzer_reclassifies_domain_and_includes_rigor_prompts() -> Non
     assert "CONFIGURED DOMAINS:" in str(pass1_core_call["contents"])
     assert "OVERRIDE FEED DRIFT" in str(pass1_core_call["config"].system_instruction)
     assert "NO CROSS-DOMAIN RECLASSIFICATION" in str(pass1_ded_call["config"].system_instruction)
-    assert "MACRO & MARKET CONTEXT" in str(pass2_call["contents"])
-    assert "4.88%" in str(pass2_call["contents"])
     assert '"domain_name": "Macroeconomics, Markets & M&A"' in str(pass2_call["contents"])
     assert "STRICTLY preserve attribution" in str(pass2_call["config"].system_instruction)
     assert "QUALITY OVER QUOTA" in str(pass2_call["config"].system_instruction)

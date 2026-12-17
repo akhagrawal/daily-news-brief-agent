@@ -60,6 +60,8 @@ def run_daily_brief(
 
     fact_model = env.gemini_fact_model or config.llm.fact_extraction_model
     synthesis_model = env.gemini_synthesis_model or config.llm.synthesis_model
+    podcast_model = config.llm.podcast_model or fact_model
+    fallback_models = list(config.llm.fallback_models)
 
     # 1. Ingest news across all configured strategic domains
     logger.info("Stage 1/6: Ingesting news articles (demo=%s)...", demo)
@@ -68,7 +70,8 @@ def run_daily_brief(
         newsapi_key=env.newsapi_key,
         guardian_api_key=env.guardian_api_key,
         gemini_api_key=env.gemini_api_key,
-        podcast_model=fact_model,
+        podcast_model=podcast_model,
+        podcast_fallback_models=fallback_models,
         demo=demo,
     )
     if not raw_articles:
@@ -116,14 +119,16 @@ def run_daily_brief(
                 "GEMINI_API_KEY is required for live analysis. Set it in .env or run with --demo."
             )
         logger.info(
-            "Stage 3/6: Running Gemini 2-pass agent (Pass 1: %s -> Pass 2: %s)...",
+            "Stage 3/6: Running Gemini 2-pass agent (Pass 1: %s -> Pass 2: %s | Fallbacks: %s)...",
             fact_model,
             synthesis_model,
+            ", ".join(fallback_models) if fallback_models else "none",
         )
         analyzer = GeminiBriefAnalyzer(
             api_key=env.gemini_api_key,
             fact_model=fact_model,
             synthesis_model=synthesis_model,
+            fallback_models=fallback_models,
             temperature=config.llm.temperature,
         )
         mode = "demo-gemini" if demo else "live"
@@ -180,6 +185,7 @@ def run_daily_brief(
         gemini_api_key=env.gemini_api_key,
         run_llm_judge=do_llm_eval and bool(env.gemini_api_key),
         judge_model=synthesis_model,
+        fallback_models=fallback_models,
     )
     eval_path = out_dir / f"eval_report_{resolved_date}.json"
     eval_md_path = out_dir / f"eval_report_{resolved_date}.md"

@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 import feedparser
 import httpx
@@ -320,18 +320,21 @@ class PodcastRSSSource:
         *,
         gemini_api_key: str | None = None,
         model: str = "gemini-4-hydrogen",
+        fallback_models: Sequence[str] = (),
         timeout_seconds: float = 15.0,
         max_feed_bytes: int = 500_000,
         max_audio_bytes: int = 120_000_000,
         max_episodes_per_feed: int = 1,
         min_duration_seconds: int = 120,
         poll_interval_seconds: float = 1.5,
-        retry_wait_seconds: float = 3.0,
+        retry_wait_seconds: float = 8.0,
         client: httpx.Client | None = None,
         genai_client: Any | None = None,
     ) -> None:
         self.gemini_api_key = gemini_api_key
         self.model = model
+        self.fallback_models = list(fallback_models)
+        self._last_used_model = model
         self.timeout_seconds = timeout_seconds
         self.max_feed_bytes = max_feed_bytes
         self.max_audio_bytes = max_audio_bytes
@@ -466,25 +469,42 @@ class PodcastRSSSource:
         )
 
     def _generate_with_retry(self, gclient: Any, contents: Any) -> str:
+        candidates = list(dict.fromkeys([self.model, *self.fallback_models]))
         last_exc: Exception | None = None
-        for attempt in range(2):
-            try:
-                resp = gclient.models.generate_content(
-                    model=self.model,
-                    contents=contents,
-                    config=types.GenerateContentConfig(temperature=0.1),
+        for idx, candidate in enumerate(candidates):
+            for attempt in range(2):
+                try:
+                    resp = gclient.models.generate_content(
+                        model=candidate,
+                        contents=contents,
+                        config=types.GenerateContentConfig(temperature=0.1),
+                    )
+                    self._last_used_model = candidate
+                    return (getattr(resp, "text", None) or "").strip()
+                except Exception as exc:
+                    last_exc = exc
+                    err_str = str(exc)
+                    lower = err_str.lower()
+                    is_daily = ("429" in err_str or "resource_exhausted" in lower) and (
+                        "perday" in lower or "per day" in lower or "free_tier_requests" in lower
+                    )
+                    is_missing = "404" in err_str or "NOT_FOUND" in err_str.upper()
+                    logger.warning(
+                        "Podcast Gemini call (%s) attempt %d/2 failed: %s",
+                        candidate,
+                        attempt + 1,
+                        exc,
+                    )
+                    if is_daily or is_missing:
+                        break
+                    if attempt == 0 and self.retry_wait_seconds > 0:
+                        time.sleep(self.retry_wait_seconds)
+            if idx + 1 < len(candidates):
+                logger.info(
+                    "Podcast model '%s' failed; falling back to '%s'.",
+                    candidate,
+                    candidates[idx + 1],
                 )
-                return (getattr(resp, "text", None) or "").strip()
-            except Exception as exc:
-                last_exc = exc
-                logger.warning(
-                    "Podcast Gemini call (%s) attempt %d/2 failed: %s",
-                    self.model,
-                    attempt + 1,
-                    exc,
-                )
-                if attempt == 0 and self.retry_wait_seconds > 0:
-                    time.sleep(self.retry_wait_seconds)
         if last_exc:
             raise last_exc
         return ""
@@ -674,13 +694,26 @@ class PodcastRSSSource:
                     f"Transcript Mode: {mode_label}"
                 )
                 combined_content = f"{header}\n\n{body_text}".strip()[:6500]
-                logger.info(
-                    "Podcast '%s' (%s): %s [%d chars]",
-                    feed_cfg.name,
-                    dur_str,
-                    mode_label,
-                    len(combined_content),
-                )
+                if mode_label in (
+                    "RSS Transcript + Gemini Digest",
+                    "MP3 Audio (Gemini Multimodal Digest)",
+                ):
+                    logger.info(
+                        "Podcast '%s' (%s): %s via %s [%d chars]",
+                        feed_cfg.name,
+                        dur_str,
+                        mode_label,
+                        self._last_used_model,
+                        len(combined_content),
+                    )
+                else:
+                    logger.info(
+                        "Podcast '%s' (%s): %s [%d chars]",
+                        feed_cfg.name,
+                        dur_str,
+                        mode_label,
+                        len(combined_content),
+                    )
 
                 collected.append(
                     RawArticle(

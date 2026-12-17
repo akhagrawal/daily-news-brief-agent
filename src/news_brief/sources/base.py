@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Protocol
+from typing import Protocol, Sequence
 from urllib.parse import urlparse
 
 from news_brief.config import BriefConfig, DomainConfig
@@ -39,6 +39,7 @@ def ingest_articles(
     guardian_api_key: str | None = None,
     gemini_api_key: str | None = None,
     podcast_model: str | None = None,
+    podcast_fallback_models: Sequence[str] | None = None,
     demo: bool = False,
 ) -> tuple[list[RawArticle], list[str]]:
     """Fetch articles across all configured domains using the selected source mode.
@@ -70,7 +71,12 @@ def ingest_articles(
     rss_source = RSSNewsSource()
     podcast_source = PodcastRSSSource(
         gemini_api_key=gemini_api_key,
-        model=podcast_model or config.llm.fact_extraction_model,
+        model=podcast_model or config.llm.podcast_model or config.llm.fact_extraction_model,
+        fallback_models=(
+            list(podcast_fallback_models)
+            if podcast_fallback_models is not None
+            else list(config.llm.fallback_models)
+        ),
     )
     newsapi_source: NewsAPISource | None = None
     guardian_source: GuardianAPISource | None = (

@@ -19,9 +19,14 @@ brief:
   run_llm_eval: false
 
 llm:
-  # Using gemini-3.5-flash-lite for both passes keeps daily runs within Google AI Studio's free tier ($0/mo).
+  # Primary analysis uses gemini-4-hydrogen (Free Tier); podcasts use gemini-3.8-flash so they do not
+  # consume gemini-4-hydrogen's 20 req/day quota. Both automatically fall back across free models on 503/429.
   fact_extraction_model: "gemini-4-hydrogen"
   synthesis_model: "gemini-4-hydrogen"
+  podcast_model: "gemini-3.8-flash"
+  fallback_models:
+    - "gemini-3.8-flash"
+    - "gemini-3.5-flash-lite"
   temperature: 0.1
 
 sources:

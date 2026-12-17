@@ -767,6 +767,99 @@ def test_podcast_genai_client_sets_bounded_http_options_and_gdelt_circuit_breake
     assert calls == 2
 
 
+def test_load_brief_config_sets_podcast_and_fallback_models() -> None:
+    config = load_brief_config()
+    assert config.llm.fact_extraction_model == "gemini-4-hydrogen"
+    assert config.llm.synthesis_model == "gemini-4-hydrogen"
+    assert config.llm.podcast_model == "gemini-3.8-flash"
+    assert config.llm.fallback_models == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+
+
+def test_podcast_source_falls_back_across_models_and_reuses_uploaded_file() -> None:
+    from datetime import datetime, timedelta, timezone
+    from email.utils import format_datetime
+    from types import SimpleNamespace
+
+    from news_brief.sources.podcast import PodcastRSSSource
+
+    now = datetime.now(timezone.utc)
+    pub = format_datetime(now - timedelta(hours=2))
+    rss_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">'
+        "<channel><title>Tech Brew Ride Home</title>"
+        "<item><title>AI Inference Costs and Cloud Capex</title>"
+        "<link></link>"
+        f"<pubDate>{pub}</pubDate>"
+        "<itunes:duration>18:40</itunes:duration>"
+        "<description>Daily roundup of enterprise AI infrastructure news.</description>"
+        '<enclosure url="https://cdn.example.com/ridehome.mp3" type="audio/mpeg" length="12345" />'
+        "</item></channel></rss>"
+    ).encode("utf-8")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.endswith("ridehome.xml"):
+            return httpx.Response(200, content=rss_xml)
+        if url.endswith("ridehome.mp3"):
+            return httpx.Response(200, content=b"ID3-fake-mp3-audio-payload", headers={"content-length": "25"})
+        raise AssertionError(f"Unexpected HTTP request: {url}")
+
+    uploaded_calls: list[dict[str, object]] = []
+    deleted_names: list[str] = []
+    called_models: list[str] = []
+
+    class _FakeFiles:
+        def upload(self, *, file: str, config: object) -> SimpleNamespace:
+            uploaded_calls.append({"file": file, "config": config})
+            return SimpleNamespace(name="files/audio-fallback", state=SimpleNamespace(name="ACTIVE"))
+
+        def get(self, *, name: str) -> SimpleNamespace:
+            return SimpleNamespace(name=name, state=SimpleNamespace(name="ACTIVE"))
+
+        def delete(self, *, name: str) -> None:
+            deleted_names.append(name)
+
+    class _FakeModels:
+        def generate_content(self, *, model: str, contents: object, config: object) -> SimpleNamespace:
+            called_models.append(model)
+            if model == "gemini-3.8-flash":
+                raise RuntimeError(
+                    "429 RESOURCE_EXHAUSTED. GenerateRequestsPerDayPerProjectPerModel-FreeTier exceeded"
+                )
+            return SimpleNamespace(text="Segment 1: Fallback model transcribed the show.")
+
+    fake_genai = SimpleNamespace(files=_FakeFiles(), models=_FakeModels())
+    domain = DomainConfig(
+        id="news_podcasts",
+        name="News Podcasts",
+        short_label="Podcasts",
+        section_type="podcast",
+        max_stories=4,
+        rss_feeds=[RSSFeedConfig(name="Tech Brew Ride Home", url="https://feeds.example.com/ridehome.xml")],
+    )
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    source = PodcastRSSSource(
+        gemini_api_key="test-key",
+        model="gemini-3.8-flash",
+        fallback_models=["gemini-3.5-flash-lite"],
+        poll_interval_seconds=0.0,
+        retry_wait_seconds=0.0,
+        client=client,
+        genai_client=fake_genai,
+    )
+    articles = source.fetch_domain(domain, lookback_hours=72, max_articles=4)
+
+    assert len(articles) == 1
+    assert called_models == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+    assert len(uploaded_calls) == 1
+    assert deleted_names == ["files/audio-fallback"]
+    assert source._last_used_model == "gemini-3.5-flash-lite"
+    assert "MP3 Audio (Gemini Multimodal Digest)" in articles[0].content
+    assert "Fallback model transcribed the show." in articles[0].content
+
+
+
 
 
 

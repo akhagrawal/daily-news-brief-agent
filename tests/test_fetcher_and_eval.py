@@ -146,3 +146,51 @@ def test_evaluate_brief_passes_clean_deep_brief_and_flags_biased_terms() -> None
     flagged = evaluate_brief(brief, config)
     assert flagged.overall_status == "WARN"
     assert set(flagged.bias_terms_detected) == {"shocking", "slammed"}
+
+
+def test_llm_judge_falls_back_to_secondary_model_on_503() -> None:
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from news_brief.eval.evaluator import LLMJudgeScore, _run_llm_judge
+
+    config = load_brief_config()
+    articles, providers = ingest_articles(config, demo=True)
+    clusters = cluster_articles(articles)
+    brief = DemoBriefAnalyzer().analyze(
+        config=config,
+        clusters=clusters,
+        total_articles_ingested=len(articles),
+        sources_used=providers,
+        brief_date="2026-12-16",
+    )
+
+    attempted_models: list[str] = []
+    expected_score = LLMJudgeScore(
+        factual_neutrality=5,
+        depth_and_specificity=4,
+        strategic_synthesis=4,
+        actionability=5,
+        top_strengths=["Verified multi-source metrics preserved."],
+        improvement_suggestions=["Expand full-text fetch depth on utility filings."],
+    )
+
+    class _FakeJudgeModels:
+        def generate_content(self, *, model: str, contents: str, config: object) -> SimpleNamespace:
+            attempted_models.append(model)
+            if model == "gemini-4-hydrogen":
+                raise RuntimeError("503 UNAVAILABLE. The service is currently unavailable.")
+            return SimpleNamespace(parsed=expected_score, text=expected_score.model_dump_json())
+
+    fake_client = SimpleNamespace(models=_FakeJudgeModels())
+    with patch("news_brief.eval.evaluator.genai.Client", return_value=fake_client):
+        result = _run_llm_judge(
+            brief,
+            api_key="test-key",
+            model="gemini-4-hydrogen",
+            fallback_models=["gemini-3.8-flash", "gemini-3.5-flash-lite"],
+        )
+
+    assert result == expected_score
+    assert attempted_models == ["gemini-4-hydrogen", "gemini-3.8-flash"]
+

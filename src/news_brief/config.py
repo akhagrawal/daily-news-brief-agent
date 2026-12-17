@@ -58,6 +58,10 @@ class LLMConfig(BaseModel):
 
     fact_extraction_model: str = "gemini-3.5-flash-lite"
     synthesis_model: str = "gemini-3.5-flash-lite"
+    podcast_model: str | None = None
+    fallback_models: list[str] = Field(
+        default_factory=lambda: ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+    )
     temperature: float = 0.1
 
 

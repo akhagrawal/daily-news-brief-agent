@@ -6,7 +6,7 @@ import json
 import logging
 import time
 from datetime import datetime, timezone
-from typing import TypeVar
+from typing import Sequence, TypeVar
 
 from google import genai
 from google.genai import types
@@ -36,6 +36,35 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
 
 _IMPACT_ORDER = {"HIGH": 0, "MEDIUM": 1, "MONITOR": 2}
+
+
+def _is_daily_quota_error(err_str: str) -> bool:
+    lower = err_str.lower()
+    has_429 = "429" in err_str or "resource_exhausted" in lower
+    return has_429 and (
+        "perday" in lower or "per day" in lower or "free_tier_requests" in lower
+    )
+
+
+def _is_model_unavailable_error(err_str: str) -> bool:
+    return "404" in err_str or "NOT_FOUND" in err_str.upper()
+
+
+def _is_transient_overload(err_str: str) -> bool:
+    lower = err_str.lower()
+    return any(
+        tok in lower
+        for tok in (
+            "429",
+            "resource_exhausted",
+            "503",
+            "unavailable",
+            "504",
+            "deadline_exceeded",
+            "timed out",
+            "timeout",
+        )
+    )
 
 
 def _serialize_clusters(clusters: list[StoryCluster]) -> str:
@@ -198,14 +227,19 @@ class GeminiBriefAnalyzer:
         *,
         fact_model: str = "gemini-3.5-flash-lite",
         synthesis_model: str = "gemini-3.5-flash-lite",
+        fallback_models: Sequence[str] = (),
         temperature: float = 0.1,
-        max_retries: int = 4,
+        max_retries: int = 3,
+        retry_base_wait_seconds: float = 15.0,
         client: genai.Client | None = None,
     ) -> None:
         self.fact_model = fact_model
         self.synthesis_model = synthesis_model
+        self.fallback_models = list(fallback_models)
         self.temperature = temperature
         self.max_retries = max_retries
+        self.retry_base_wait_seconds = retry_base_wait_seconds
+        self._used_models: list[str] = []
         self._client = client or genai.Client(
             api_key=api_key,
             http_options=types.HttpOptions(
@@ -222,44 +256,70 @@ class GeminiBriefAnalyzer:
         user_prompt: str,
         schema: type[T],
     ) -> T:
+        candidates = list(dict.fromkeys([model, *self.fallback_models]))
         last_error: Exception | None = None
-        for attempt in range(1, self.max_retries + 1):
-            try:
-                response = self._client.models.generate_content(
-                    model=model,
-                    contents=user_prompt,
-                    config=types.GenerateContentConfig(
-                        system_instruction=system_instruction,
-                        temperature=self.temperature,
-                        response_mime_type="application/json",
-                        response_schema=schema,
-                    ),
-                )
-                if getattr(response, "parsed", None) is not None and isinstance(
-                    response.parsed, schema
-                ):
-                    return response.parsed
-                raw_text = response.text or ""
-                return schema.model_validate_json(raw_text)
-            except Exception as exc:
-                last_error = exc
-                err_str = str(exc)
-                is_rate_limit = "429" in err_str or "RESOURCE_EXHAUSTED" in err_str
-                # Free-tier RPM windows reset within ~15-60s; wait longer on 429s
-                wait_sec = min(15 * attempt, 60) if is_rate_limit else min(2**attempt, 10)
+
+        for idx, candidate in enumerate(candidates):
+            attempts = self.max_retries if idx == 0 else min(2, max(1, self.max_retries))
+            for attempt in range(1, attempts + 1):
+                try:
+                    response = self._client.models.generate_content(
+                        model=candidate,
+                        contents=user_prompt,
+                        config=types.GenerateContentConfig(
+                            system_instruction=system_instruction,
+                            temperature=self.temperature,
+                            response_mime_type="application/json",
+                            response_schema=schema,
+                        ),
+                    )
+                    if candidate not in self._used_models:
+                        self._used_models.append(candidate)
+                    if getattr(response, "parsed", None) is not None and isinstance(
+                        response.parsed, schema
+                    ):
+                        return response.parsed
+                    raw_text = response.text or ""
+                    return schema.model_validate_json(raw_text)
+                except Exception as exc:
+                    last_error = exc
+                    err_str = str(exc)
+                    if _is_daily_quota_error(err_str) or _is_model_unavailable_error(err_str):
+                        logger.warning(
+                            "Gemini model '%s' unusable (%s); failing over immediately.",
+                            candidate,
+                            exc,
+                        )
+                        break
+
+                    if self.retry_base_wait_seconds <= 0:
+                        wait_sec = 0.0
+                    elif _is_transient_overload(err_str):
+                        wait_sec = min(self.retry_base_wait_seconds * attempt, 60.0)
+                    else:
+                        wait_sec = min(float(2**attempt), 10.0)
+
+                    logger.warning(
+                        "Gemini call (%s) attempt %d/%d failed: %s. Retrying in %.0fs...",
+                        candidate,
+                        attempt,
+                        attempts,
+                        exc,
+                        wait_sec,
+                    )
+                    if attempt < attempts and wait_sec > 0:
+                        time.sleep(wait_sec)
+
+            if idx + 1 < len(candidates):
                 logger.warning(
-                    "Gemini call (%s) attempt %d/%d failed: %s. Retrying in %ds...",
-                    model,
-                    attempt,
-                    self.max_retries,
-                    exc,
-                    wait_sec,
+                    "Model '%s' exhausted after %d attempt(s); falling back to '%s'...",
+                    candidate,
+                    attempts,
+                    candidates[idx + 1],
                 )
-                if attempt < self.max_retries:
-                    time.sleep(wait_sec)
 
         raise RuntimeError(
-            f"Gemini structured call failed after {self.max_retries} attempts: {last_error}"
+            f"Gemini structured call failed across {candidates}: {last_error}"
         ) from last_error
 
     def analyze(
@@ -275,6 +335,7 @@ class GeminiBriefAnalyzer:
     ) -> DailyBrief:
         if not clusters:
             raise ValueError("Cannot generate a brief with zero story clusters.")
+        self._used_models = []
 
         # Pass 1: Fact extraction & editorial neutralization (split cleanly into Core News vs. Dedicated batches)
         logger.info(
@@ -421,7 +482,9 @@ class GeminiBriefAnalyzer:
             schema=Pass2SynthesisOutput,
         )
 
-        models_used = list(dict.fromkeys([self.fact_model, self.synthesis_model]))
+        models_used = list(self._used_models) or list(
+            dict.fromkeys([self.fact_model, self.synthesis_model])
+        )
         return assemble_daily_brief(
             config=config,
             clusters=clusters,

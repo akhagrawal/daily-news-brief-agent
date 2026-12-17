@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Literal
+from typing import Literal, Sequence
 
 from google import genai
 from google.genai import types
@@ -90,6 +90,7 @@ def _run_llm_judge(
     *,
     api_key: str,
     model: str,
+    fallback_models: Sequence[str] = (),
 ) -> LLMJudgeScore | None:
     """Optionally evaluate the brief with Gemini-as-a-Judge for qualitative improvement ideas."""
     system_prompt = (
@@ -107,6 +108,7 @@ def _run_llm_judge(
         "hosts and guests, and multi-segment episode thoroughness). Provide specific, actionable prompt or "
         "source tuning suggestions."
     )
+    candidates = list(dict.fromkeys([model, *fallback_models]))
     try:
         client = genai.Client(
             api_key=api_key,
@@ -115,24 +117,38 @@ def _run_llm_judge(
                 retry_options=types.HttpRetryOptions(attempts=1),
             ),
         )
-        response = client.models.generate_content(
-            model=model,
-            contents=f"Audit this daily brief JSON:\n{brief.model_dump_json(indent=2)}",
-            config=types.GenerateContentConfig(
-                system_instruction=system_prompt,
-                temperature=0.1,
-                response_mime_type="application/json",
-                response_schema=LLMJudgeScore,
-            ),
-        )
-        if getattr(response, "parsed", None) is not None and isinstance(
-            response.parsed, LLMJudgeScore
-        ):
-            return response.parsed
-        return LLMJudgeScore.model_validate_json(response.text or "")
     except Exception as exc:
-        logger.warning("Optional LLM-as-a-Judge evaluation skipped due to error: %s", exc)
+        logger.warning("Optional LLM-as-a-Judge evaluation skipped due to client init error: %s", exc)
         return None
+
+    for idx, candidate in enumerate(candidates):
+        try:
+            response = client.models.generate_content(
+                model=candidate,
+                contents=f"Audit this daily brief JSON:\n{brief.model_dump_json(indent=2)}",
+                config=types.GenerateContentConfig(
+                    system_instruction=system_prompt,
+                    temperature=0.1,
+                    response_mime_type="application/json",
+                    response_schema=LLMJudgeScore,
+                ),
+            )
+            if getattr(response, "parsed", None) is not None and isinstance(
+                response.parsed, LLMJudgeScore
+            ):
+                return response.parsed
+            return LLMJudgeScore.model_validate_json(response.text or "")
+        except Exception as exc:
+            if idx + 1 < len(candidates):
+                logger.warning(
+                    "LLM-as-a-Judge model '%s' failed (%s); falling back to '%s'.",
+                    candidate,
+                    exc,
+                    candidates[idx + 1],
+                )
+            else:
+                logger.warning("Optional LLM-as-a-Judge evaluation skipped due to error: %s", exc)
+    return None
 
 
 def evaluate_brief(
@@ -142,6 +158,7 @@ def evaluate_brief(
     gemini_api_key: str | None = None,
     run_llm_judge: bool = False,
     judge_model: str = "gemini-3.5-flash-lite",
+    fallback_models: Sequence[str] = (),
 ) -> BriefEvalReport:
     """Run deterministic quality checks (depth, neutrality, coverage, citations) plus optional LLM judge."""
     stories = [s for sec in brief.domain_sections for s in sec.stories]
@@ -202,7 +219,12 @@ def evaluate_brief(
 
     llm_judge = None
     if run_llm_judge and gemini_api_key:
-        llm_judge = _run_llm_judge(brief, api_key=gemini_api_key, model=judge_model)
+        llm_judge = _run_llm_judge(
+            brief,
+            api_key=gemini_api_key,
+            model=judge_model,
+            fallback_models=fallback_models,
+        )
 
     return BriefEvalReport(
         brief_date=brief.metadata.brief_date,

@@ -469,4 +469,177 @@ def test_assemble_daily_brief_respects_per_domain_max_stories_override() -> None
     assert brief.metadata.total_stories_published == 7
 
 
+def _minimal_core_pass_outputs(config: BriefConfig) -> tuple[list[StoryCluster], Pass1ExtractionOutput, Pass2SynthesisOutput]:
+    isolated_ids = {d.id for d in config.domains if d.section_type != "news"}
+    articles, _ = ingest_articles(config, demo=True)
+    clusters = cluster_articles(articles, isolated_domain_ids=isolated_ids)
+    core_cluster = next(c for c in clusters if c.domain_id == "ai_cloud_compute")
+
+    pass1_out = Pass1ExtractionOutput(
+        stories=[
+            ExtractedFactStory(
+                cluster_id=core_cluster.cluster_id,
+                domain_id=core_cluster.domain_id,
+                neutral_headline="Verified Inference Capex Update",
+                key_facts=["Metric A rose 18% year-over-year.", "Source confirmed quarterly schedule."],
+                detailed_analysis=[
+                    "Paragraph 1 covers primary metrics and direct reporting.",
+                    "Paragraph 2 adds infrastructure and power capacity background.",
+                    "Paragraph 3 outlines operational outlook for technology buyers.",
+                ],
+                strategic_implication="Review quarterly GPU procurement assumptions.",
+                impact="HIGH",
+                verification_status="CORROBORATED" if core_cluster.is_corroborated else "SINGLE_SOURCE",
+            )
+        ]
+    )
+    pass2_out = Pass2SynthesisOutput(
+        executive_snapshot=[
+            "Cloud capital expenditure remained focused on inference scaling.",
+            "Grid interconnection lead times stayed elevated across key hubs.",
+            "Enterprise buyers prioritized unit latency and cost telemetry.",
+        ],
+        cross_domain_connections=[
+            CrossDomainConnection(
+                title="Inference Power Coordination",
+                connected_domains=[core_cluster.domain_name, "Energy, Utilities & Infrastructure"],
+                linked_headlines=[
+                    "Verified Inference Capex Update",
+                    "Grid Substation Delivery Update",
+                ],
+                synthesis="Compute rollouts remain closely coupled to substation delivery schedules.",
+                strategist_takeaway="Pair cluster sizing with contracted utility timelines.",
+                time_horizon="IMMEDIATE (0-3M)",
+            )
+        ],
+        domain_takeaways=[
+            DomainTakeaway(domain_id=core_cluster.domain_id, bottom_line="Inference scaling continues."),
+        ],
+        watchlist=[
+            WatchlistItem(
+                catalyst="Quarterly Capex Guidance",
+                domain=core_cluster.domain_name,
+                expected_window="30 days",
+                strategic_trigger="Compare server deployment cadence against utility commitments.",
+            ),
+            WatchlistItem(
+                catalyst="Interconnection Queue Update",
+                domain=core_cluster.domain_name,
+                expected_window="45 days",
+                strategic_trigger="Monitor regional transmission approval milestones.",
+            ),
+        ],
+    )
+    return [core_cluster], pass1_out, pass2_out
+
+
+def test_gemini_analyzer_retries_503_with_backoff_and_falls_back_to_38_flash() -> None:
+    from unittest.mock import patch
+
+    config = load_brief_config()
+    clusters, pass1_out, pass2_out = _minimal_core_pass_outputs(config)
+    attempted_models: list[str] = []
+
+    class _Retrying503Models:
+        def generate_content(self, *, model: str, contents: str, config: object) -> SimpleNamespace:
+            attempted_models.append(model)
+            if model == "gemini-4-hydrogen":
+                raise RuntimeError("503 UNAVAILABLE. The service is currently unavailable.")
+            schema = getattr(config, "response_schema", None)
+            if schema is Pass1ExtractionOutput:
+                return SimpleNamespace(parsed=pass1_out, text=pass1_out.model_dump_json())
+            if schema is Pass2SynthesisOutput:
+                return SimpleNamespace(parsed=pass2_out, text=pass2_out.model_dump_json())
+            raise AssertionError(f"Unexpected schema: {schema}")
+
+    analyzer = GeminiBriefAnalyzer(
+        api_key="test-key",
+        fact_model="gemini-4-hydrogen",
+        synthesis_model="gemini-4-hydrogen",
+        fallback_models=["gemini-3.8-flash", "gemini-3.5-flash-lite"],
+        max_retries=3,
+        retry_base_wait_seconds=15.0,
+        client=SimpleNamespace(models=_Retrying503Models()),  # type: ignore[arg-type]
+    )
+
+    with patch("news_brief.agent.analyzer.time.sleep") as mock_sleep:
+        brief = analyzer.analyze(
+            config=config,
+            clusters=clusters,
+            total_articles_ingested=len(clusters[0].articles),
+            sources_used=["RSS"],
+            brief_date="2026-12-16",
+        )
+
+    assert [call.args[0] for call in mock_sleep.call_args_list] == [15.0, 30.0, 15.0, 30.0]
+    assert attempted_models == [
+        "gemini-4-hydrogen",
+        "gemini-4-hydrogen",
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+        "gemini-4-hydrogen",
+        "gemini-4-hydrogen",
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+    ]
+    assert brief.metadata.models_used == ["gemini-3.8-flash"]
+
+
+def test_gemini_analyzer_fails_over_immediately_on_daily_quota_and_404() -> None:
+    from unittest.mock import patch
+
+    config = load_brief_config()
+    clusters, pass1_out, pass2_out = _minimal_core_pass_outputs(config)
+    attempted_models: list[str] = []
+
+    class _FastFailoverModels:
+        def generate_content(self, *, model: str, contents: str, config: object) -> SimpleNamespace:
+            attempted_models.append(model)
+            if model == "gemini-4-hydrogen":
+                raise RuntimeError(
+                    "429 RESOURCE_EXHAUSTED. Quota exceeded for metric: "
+                    "generativelanguage.googleapis.com/generate_content_free_tier_requests, "
+                    "quotaId: GenerateRequestsPerDayPerProjectPerModel-FreeTier"
+                )
+            if model == "gemini-3.8-flash":
+                raise RuntimeError("404 NOT_FOUND. models/gemini-3.8-flash is not found")
+            schema = getattr(config, "response_schema", None)
+            if schema is Pass1ExtractionOutput:
+                return SimpleNamespace(parsed=pass1_out, text=pass1_out.model_dump_json())
+            if schema is Pass2SynthesisOutput:
+                return SimpleNamespace(parsed=pass2_out, text=pass2_out.model_dump_json())
+            raise AssertionError(f"Unexpected schema: {schema}")
+
+    analyzer = GeminiBriefAnalyzer(
+        api_key="test-key",
+        fact_model="gemini-4-hydrogen",
+        synthesis_model="gemini-4-hydrogen",
+        fallback_models=["gemini-3.8-flash", "gemini-3.5-flash-lite"],
+        max_retries=3,
+        retry_base_wait_seconds=15.0,
+        client=SimpleNamespace(models=_FastFailoverModels()),  # type: ignore[arg-type]
+    )
+
+    with patch("news_brief.agent.analyzer.time.sleep") as mock_sleep:
+        brief = analyzer.analyze(
+            config=config,
+            clusters=clusters,
+            total_articles_ingested=len(clusters[0].articles),
+            sources_used=["RSS"],
+            brief_date="2026-12-16",
+        )
+
+    mock_sleep.assert_not_called()
+    assert attempted_models == [
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+    ]
+    assert brief.metadata.models_used == ["gemini-3.5-flash-lite"]
+
+
+
 

@@ -536,13 +536,17 @@ def _minimal_core_pass_outputs(config: BriefConfig) -> tuple[list[StoryCluster],
 def test_gemini_analyzer_retries_503_with_backoff_and_falls_back_to_38_flash() -> None:
     from unittest.mock import patch
 
+    from google.genai import types
+
     config = load_brief_config()
     clusters, pass1_out, pass2_out = _minimal_core_pass_outputs(config)
     attempted_models: list[str] = []
+    thinking_configs: list[tuple[str, object]] = []
 
     class _Retrying503Models:
         def generate_content(self, *, model: str, contents: str, config: object) -> SimpleNamespace:
             attempted_models.append(model)
+            thinking_configs.append((model, getattr(config, "thinking_config", None)))
             if model == "gemini-4-hydrogen":
                 raise RuntimeError("503 UNAVAILABLE. The service is currently unavailable.")
             schema = getattr(config, "response_schema", None)
@@ -571,17 +575,18 @@ def test_gemini_analyzer_retries_503_with_backoff_and_falls_back_to_38_flash() -
             brief_date="2026-12-16",
         )
 
-    assert [call.args[0] for call in mock_sleep.call_args_list] == [15.0, 30.0, 15.0, 30.0]
+    assert [call.args[0] for call in mock_sleep.call_args_list] == [15.0, 30.0]
     assert attempted_models == [
         "gemini-4-hydrogen",
         "gemini-4-hydrogen",
         "gemini-4-hydrogen",
         "gemini-3.8-flash",
-        "gemini-4-hydrogen",
-        "gemini-4-hydrogen",
-        "gemini-4-hydrogen",
         "gemini-3.8-flash",
     ]
+    assert all(
+        cfg is not None and cfg.thinking_level == types.ThinkingLevel.LOW
+        for _, cfg in thinking_configs
+    )
     assert brief.metadata.models_used == ["gemini-3.8-flash"]
 
 
@@ -591,10 +596,12 @@ def test_gemini_analyzer_fails_over_immediately_on_daily_quota_and_404() -> None
     config = load_brief_config()
     clusters, pass1_out, pass2_out = _minimal_core_pass_outputs(config)
     attempted_models: list[str] = []
+    thinking_configs: list[tuple[str, object]] = []
 
     class _FastFailoverModels:
         def generate_content(self, *, model: str, contents: str, config: object) -> SimpleNamespace:
             attempted_models.append(model)
+            thinking_configs.append((model, getattr(config, "thinking_config", None)))
             if model == "gemini-4-hydrogen":
                 raise RuntimeError(
                     "429 RESOURCE_EXHAUSTED. Quota exceeded for metric: "
@@ -634,11 +641,61 @@ def test_gemini_analyzer_fails_over_immediately_on_daily_quota_and_404() -> None
         "gemini-4-hydrogen",
         "gemini-3.8-flash",
         "gemini-3.5-flash-lite",
-        "gemini-4-hydrogen",
-        "gemini-3.8-flash",
         "gemini-3.5-flash-lite",
     ]
+    assert [cfg for model, cfg in thinking_configs if model == "gemini-3.5-flash-lite"] == [
+        None,
+        None,
+    ]
     assert brief.metadata.models_used == ["gemini-3.5-flash-lite"]
+
+
+def test_gemini_analyzer_fails_over_immediately_on_504_deadline_exceeded() -> None:
+    from unittest.mock import patch
+
+    config = load_brief_config()
+    clusters, pass1_out, pass2_out = _minimal_core_pass_outputs(config)
+    attempted_models: list[str] = []
+
+    class _Timeout504Models:
+        def generate_content(self, *, model: str, contents: str, config: object) -> SimpleNamespace:
+            attempted_models.append(model)
+            if model == "gemini-4-hydrogen":
+                raise RuntimeError("504 DEADLINE_EXCEEDED. Deadline expired before operation could complete.")
+            schema = getattr(config, "response_schema", None)
+            if schema is Pass1ExtractionOutput:
+                return SimpleNamespace(parsed=pass1_out, text=pass1_out.model_dump_json())
+            if schema is Pass2SynthesisOutput:
+                return SimpleNamespace(parsed=pass2_out, text=pass2_out.model_dump_json())
+            raise AssertionError(f"Unexpected schema: {schema}")
+
+    analyzer = GeminiBriefAnalyzer(
+        api_key="test-key",
+        fact_model="gemini-4-hydrogen",
+        synthesis_model="gemini-4-hydrogen",
+        fallback_models=["gemini-3.8-flash", "gemini-3.5-flash-lite"],
+        max_retries=2,
+        retry_base_wait_seconds=12.0,
+        client=SimpleNamespace(models=_Timeout504Models()),  # type: ignore[arg-type]
+    )
+
+    with patch("news_brief.agent.analyzer.time.sleep") as mock_sleep:
+        brief = analyzer.analyze(
+            config=config,
+            clusters=clusters,
+            total_articles_ingested=len(clusters[0].articles),
+            sources_used=["RSS"],
+            brief_date="2026-12-16",
+        )
+
+    mock_sleep.assert_not_called()
+    assert attempted_models == [
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+        "gemini-3.8-flash",
+    ]
+    assert brief.metadata.models_used == ["gemini-3.8-flash"]
+
 
 
 

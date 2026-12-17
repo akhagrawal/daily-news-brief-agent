@@ -335,6 +335,8 @@ class PodcastRSSSource:
         self.model = model
         self.fallback_models = list(fallback_models)
         self._last_used_model = model
+        self._demoted_models: set[str] = set()
+        self._consecutive_model_failures: dict[str, int] = {}
         self.timeout_seconds = timeout_seconds
         self.max_feed_bytes = max_feed_bytes
         self.max_audio_bytes = max_audio_bytes
@@ -469,16 +471,27 @@ class PodcastRSSSource:
         )
 
     def _generate_with_retry(self, gclient: Any, contents: Any) -> str:
-        candidates = list(dict.fromkeys([self.model, *self.fallback_models]))
+        base = list(dict.fromkeys([self.model, *self.fallback_models]))
+        candidates = [m for m in base if m not in self._demoted_models] + [
+            m for m in base if m in self._demoted_models
+        ]
         last_exc: Exception | None = None
         for idx, candidate in enumerate(candidates):
-            for attempt in range(2):
+            config_kwargs: dict[str, Any] = {"temperature": 0.1}
+            lower_candidate = candidate.lower()
+            if "flash-lite" not in lower_candidate and lower_candidate.startswith(("gemini-3.", "gemini-4-")):
+                config_kwargs["thinking_config"] = types.ThinkingConfig(
+                    thinking_level=types.ThinkingLevel.LOW
+                )
+            max_attempts = 1 if candidate in self._demoted_models else 2
+            for attempt in range(max_attempts):
                 try:
                     resp = gclient.models.generate_content(
                         model=candidate,
                         contents=contents,
-                        config=types.GenerateContentConfig(temperature=0.1),
+                        config=types.GenerateContentConfig(**config_kwargs),
                     )
+                    self._consecutive_model_failures[candidate] = 0
                     self._last_used_model = candidate
                     return (getattr(resp, "text", None) or "").strip()
                 except Exception as exc:
@@ -489,16 +502,33 @@ class PodcastRSSSource:
                         "perday" in lower or "per day" in lower or "free_tier_requests" in lower
                     )
                     is_missing = "404" in err_str or "NOT_FOUND" in err_str.upper()
+                    is_timeout = any(
+                        tok in lower for tok in ("504", "deadline_exceeded", "timed out", "readtimeout")
+                    )
                     logger.warning(
-                        "Podcast Gemini call (%s) attempt %d/2 failed: %s",
+                        "Podcast Gemini call (%s) attempt %d/%d failed: %s",
                         candidate,
                         attempt + 1,
+                        max_attempts,
                         exc,
                     )
                     if is_daily or is_missing:
+                        self._demoted_models.add(candidate)
                         break
-                    if attempt == 0 and self.retry_wait_seconds > 0:
+                    if is_timeout and idx + 1 < len(candidates):
+                        break
+                    if attempt + 1 < max_attempts and self.retry_wait_seconds > 0:
                         time.sleep(self.retry_wait_seconds)
+
+            failures = self._consecutive_model_failures.get(candidate, 0) + 1
+            self._consecutive_model_failures[candidate] = failures
+            if failures >= 2:
+                self._demoted_models.add(candidate)
+                logger.info(
+                    "Podcast model '%s' failed %d consecutive times; demoting for remaining episodes.",
+                    candidate,
+                    failures,
+                )
             if idx + 1 < len(candidates):
                 logger.info(
                     "Podcast model '%s' failed; falling back to '%s'.",

@@ -859,6 +859,105 @@ def test_podcast_source_falls_back_across_models_and_reuses_uploaded_file() -> N
     assert "Fallback model transcribed the show." in articles[0].content
 
 
+def test_podcast_source_fast_failover_on_504_and_low_thinking_config() -> None:
+    from datetime import datetime, timedelta, timezone
+    from email.utils import format_datetime
+    from types import SimpleNamespace
+
+    from google.genai import types
+
+    from news_brief.sources.podcast import PodcastRSSSource
+
+    now = datetime.now(timezone.utc)
+    pub = format_datetime(now - timedelta(hours=1))
+
+    def _rss_bytes(title: str, slug: str) -> bytes:
+        return (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">'
+            f"<channel><title>{title}</title>"
+            f"<item><title>{title} Episode</title>"
+            "<link></link>"
+            f"<pubDate>{pub}</pubDate>"
+            "<itunes:duration>15:00</itunes:duration>"
+            f"<description>{title} summary.</description>"
+            f'<enclosure url="https://cdn.example.com/{slug}.mp3" type="audio/mpeg" length="12345" />'
+            "</item></channel></rss>"
+        ).encode("utf-8")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.endswith(".xml"):
+            slug = url.rsplit("/", 1)[-1].replace(".xml", "")
+            return httpx.Response(200, content=_rss_bytes(slug.upper(), slug))
+        if url.endswith(".mp3"):
+            return httpx.Response(200, content=b"ID3-fake-mp3", headers={"content-length": "12"})
+        raise AssertionError(f"Unexpected HTTP request: {url}")
+
+    calls: list[tuple[str, object]] = []
+
+    class _FakeFiles:
+        def upload(self, *, file: str, config: object) -> SimpleNamespace:
+            return SimpleNamespace(name="files/audio-504", state=SimpleNamespace(name="ACTIVE"))
+
+        def get(self, *, name: str) -> SimpleNamespace:
+            return SimpleNamespace(name=name, state=SimpleNamespace(name="ACTIVE"))
+
+        def delete(self, *, name: str) -> None:
+            pass
+
+    class _FakeModels:
+        def generate_content(self, *, model: str, contents: object, config: object) -> SimpleNamespace:
+            calls.append((model, getattr(config, "thinking_config", None)))
+            if model == "gemini-3.8-flash":
+                raise RuntimeError("504 DEADLINE_EXCEEDED. Deadline expired before operation could complete.")
+            return SimpleNamespace(text="Segment 1: Digest succeeded quickly on fallback.")
+
+    fake_genai = SimpleNamespace(files=_FakeFiles(), models=_FakeModels())
+    domain = DomainConfig(
+        id="news_podcasts",
+        name="News Podcasts",
+        short_label="Podcasts",
+        section_type="podcast",
+        max_stories=4,
+        rss_feeds=[
+            RSSFeedConfig(name="Show One", url="https://feeds.example.com/show1.xml"),
+            RSSFeedConfig(name="Show Two", url="https://feeds.example.com/show2.xml"),
+            RSSFeedConfig(name="Show Three", url="https://feeds.example.com/show3.xml"),
+        ],
+    )
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    source = PodcastRSSSource(
+        gemini_api_key="test-key",
+        model="gemini-3.8-flash",
+        fallback_models=["gemini-3.5-flash-lite"],
+        poll_interval_seconds=0.0,
+        retry_wait_seconds=0.0,
+        client=client,
+        genai_client=fake_genai,
+    )
+    articles = source.fetch_domain(domain, lookback_hours=72, max_articles=4)
+
+    assert len(articles) == 3
+    # Show 1: 1 call to 3.8-flash (504 -> instant failover) -> 3.5-flash-lite
+    # Show 2: 1 call to 3.8-flash (504 -> 2nd consecutive failure -> demoted) -> 3.5-flash-lite
+    # Show 3: skips demoted 3.8-flash -> goes straight to 3.5-flash-lite!
+    assert [m for m, _ in calls] == [
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash-lite",
+    ]
+    assert all(
+        cfg is not None and cfg.thinking_level == types.ThinkingLevel.LOW
+        for m, cfg in calls
+        if m == "gemini-3.8-flash"
+    )
+    assert all(cfg is None for m, cfg in calls if m == "gemini-3.5-flash-lite")
+
+
+
 
 
 

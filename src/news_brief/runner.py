@@ -179,13 +179,17 @@ def run_daily_brief(
     # 5. Automated quality evaluation (deterministic scorecard + optional LLM-as-a-Judge)
     do_llm_eval = config.brief.run_llm_eval if run_llm_eval is None else run_llm_eval
     logger.info("Stage 5/6: Evaluating brief quality (llm_judge=%s)...", do_llm_eval)
+    healthy_stage3 = [m for m in brief.metadata.models_used if m.startswith("gemini-")]
+    judge_candidates = list(
+        dict.fromkeys([*healthy_stage3, synthesis_model, *fallback_models])
+    )
     eval_report = evaluate_brief(
         brief,
         config,
         gemini_api_key=env.gemini_api_key,
         run_llm_judge=do_llm_eval and bool(env.gemini_api_key),
-        judge_model=synthesis_model,
-        fallback_models=fallback_models,
+        judge_model=judge_candidates[0],
+        fallback_models=judge_candidates[1:],
     )
     eval_path = out_dir / f"eval_report_{resolved_date}.json"
     eval_md_path = out_dir / f"eval_report_{resolved_date}.md"

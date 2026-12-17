@@ -50,6 +50,23 @@ def _is_model_unavailable_error(err_str: str) -> bool:
     return "404" in err_str or "NOT_FOUND" in err_str.upper()
 
 
+def _is_deadline_timeout(err_str: str) -> bool:
+    lower = err_str.lower()
+    return any(tok in lower for tok in ("504", "deadline_exceeded", "timed out", "readtimeout"))
+
+
+def _thinking_config_for_model(model: str, level: str = "LOW") -> types.ThinkingConfig | None:
+    """Bound reasoning effort on thinking-enabled Gemini 3/4 models to avoid 504 timeouts."""
+    lower = model.lower()
+    if "flash-lite" in lower:
+        return None
+    if lower.startswith(("gemini-3.", "gemini-4-")):
+        enum_val = getattr(types.ThinkingLevel, level.upper(), None)
+        if enum_val is not None:
+            return types.ThinkingConfig(thinking_level=enum_val)
+    return None
+
+
 def _is_transient_overload(err_str: str) -> bool:
     lower = err_str.lower()
     return any(
@@ -229,8 +246,8 @@ class GeminiBriefAnalyzer:
         synthesis_model: str = "gemini-3.5-flash-lite",
         fallback_models: Sequence[str] = (),
         temperature: float = 0.1,
-        max_retries: int = 3,
-        retry_base_wait_seconds: float = 15.0,
+        max_retries: int = 2,
+        retry_base_wait_seconds: float = 12.0,
         client: genai.Client | None = None,
     ) -> None:
         self.fact_model = fact_model
@@ -240,6 +257,7 @@ class GeminiBriefAnalyzer:
         self.max_retries = max_retries
         self.retry_base_wait_seconds = retry_base_wait_seconds
         self._used_models: list[str] = []
+        self._demoted_models: set[str] = set()
         self._client = client or genai.Client(
             api_key=api_key,
             http_options=types.HttpOptions(
@@ -248,6 +266,12 @@ class GeminiBriefAnalyzer:
             ),
         )
 
+    def _ordered_candidates(self, primary: str) -> list[str]:
+        base = list(dict.fromkeys([primary, *self.fallback_models]))
+        return [m for m in base if m not in self._demoted_models] + [
+            m for m in base if m in self._demoted_models
+        ]
+
     def _call_structured(
         self,
         *,
@@ -255,23 +279,31 @@ class GeminiBriefAnalyzer:
         system_instruction: str,
         user_prompt: str,
         schema: type[T],
+        thinking_level: str = "LOW",
     ) -> T:
-        candidates = list(dict.fromkeys([model, *self.fallback_models]))
+        candidates = self._ordered_candidates(model)
         last_error: Exception | None = None
 
         for idx, candidate in enumerate(candidates):
-            attempts = self.max_retries if idx == 0 else min(2, max(1, self.max_retries))
+            if candidate in self._demoted_models:
+                attempts = 1
+            else:
+                attempts = self.max_retries if idx == 0 else min(2, max(1, self.max_retries))
             for attempt in range(1, attempts + 1):
                 try:
+                    config_kwargs: dict[str, object] = {
+                        "system_instruction": system_instruction,
+                        "temperature": self.temperature,
+                        "response_mime_type": "application/json",
+                        "response_schema": schema,
+                    }
+                    thinking_cfg = _thinking_config_for_model(candidate, thinking_level)
+                    if thinking_cfg is not None:
+                        config_kwargs["thinking_config"] = thinking_cfg
                     response = self._client.models.generate_content(
                         model=candidate,
                         contents=user_prompt,
-                        config=types.GenerateContentConfig(
-                            system_instruction=system_instruction,
-                            temperature=self.temperature,
-                            response_mime_type="application/json",
-                            response_schema=schema,
-                        ),
+                        config=types.GenerateContentConfig(**config_kwargs),
                     )
                     if candidate not in self._used_models:
                         self._used_models.append(candidate)
@@ -290,6 +322,16 @@ class GeminiBriefAnalyzer:
                             candidate,
                             exc,
                         )
+                        self._demoted_models.add(candidate)
+                        break
+
+                    if _is_deadline_timeout(err_str) and idx + 1 < len(candidates):
+                        logger.warning(
+                            "Gemini model '%s' timed out (%s); failing over immediately.",
+                            candidate,
+                            exc,
+                        )
+                        self._demoted_models.add(candidate)
                         break
 
                     if self.retry_base_wait_seconds <= 0:
@@ -299,17 +341,27 @@ class GeminiBriefAnalyzer:
                     else:
                         wait_sec = min(float(2**attempt), 10.0)
 
-                    logger.warning(
-                        "Gemini call (%s) attempt %d/%d failed: %s. Retrying in %.0fs...",
-                        candidate,
-                        attempt,
-                        attempts,
-                        exc,
-                        wait_sec,
-                    )
-                    if attempt < attempts and wait_sec > 0:
-                        time.sleep(wait_sec)
+                    if attempt < attempts:
+                        logger.warning(
+                            "Gemini call (%s) attempt %d/%d failed: %s. Retrying in %.0fs...",
+                            candidate,
+                            attempt,
+                            attempts,
+                            exc,
+                            wait_sec,
+                        )
+                        if wait_sec > 0:
+                            time.sleep(wait_sec)
+                    else:
+                        logger.warning(
+                            "Gemini call (%s) attempt %d/%d failed: %s.",
+                            candidate,
+                            attempt,
+                            attempts,
+                            exc,
+                        )
 
+            self._demoted_models.add(candidate)
             if idx + 1 < len(candidates):
                 logger.warning(
                     "Model '%s' exhausted after %d attempt(s); falling back to '%s'...",
@@ -336,6 +388,7 @@ class GeminiBriefAnalyzer:
         if not clusters:
             raise ValueError("Cannot generate a brief with zero story clusters.")
         self._used_models = []
+        self._demoted_models = set()
 
         # Pass 1: Fact extraction & editorial neutralization (split cleanly into Core News vs. Dedicated batches)
         logger.info(
@@ -400,13 +453,14 @@ class GeminiBriefAnalyzer:
                 system_instruction=PASS1_SYSTEM_PROMPT,
                 user_prompt=pass1_core_prompt,
                 schema=Pass1ExtractionOutput,
+                thinking_level="LOW",
             )
             extracted_stories.extend(core_out.stories)
 
         if dedicated_clusters:
             logger.info(
                 "Pass 1 Dedicated Batch (%s): Deep-dive extraction across %d dedicated/first-party clusters...",
-                self.fact_model,
+                self._ordered_candidates(self.fact_model)[0],
                 len(dedicated_clusters),
             )
             pass1_dedicated_prompt = build_pass1_user_prompt(
@@ -423,6 +477,7 @@ class GeminiBriefAnalyzer:
                 system_instruction=PASS1_DEDICATED_SYSTEM_PROMPT,
                 user_prompt=pass1_dedicated_prompt,
                 schema=Pass1ExtractionOutput,
+                thinking_level="LOW",
             )
             extracted_stories.extend(dedicated_out.stories)
 
@@ -456,7 +511,7 @@ class GeminiBriefAnalyzer:
 
         logger.info(
             "Pass 2 (%s): Synthesizing cross-domain strategic connections across %d stories...",
-            self.synthesis_model,
+            self._ordered_candidates(self.synthesis_model)[0],
             len(pass2_stories_payload),
         )
         domains_payload = [
@@ -480,6 +535,7 @@ class GeminiBriefAnalyzer:
             system_instruction=PASS2_SYSTEM_PROMPT,
             user_prompt=pass2_prompt,
             schema=Pass2SynthesisOutput,
+            thinking_level="LOW",
         )
 
         models_used = list(self._used_models) or list(

@@ -123,15 +123,21 @@ def _run_llm_judge(
 
     for idx, candidate in enumerate(candidates):
         try:
+            gen_kwargs: dict[str, object] = {
+                "system_instruction": system_prompt,
+                "temperature": 0.1,
+                "response_mime_type": "application/json",
+                "response_schema": LLMJudgeScore,
+            }
+            lower_candidate = candidate.lower()
+            if "flash-lite" not in lower_candidate and lower_candidate.startswith(("gemini-3.", "gemini-4-")):
+                gen_kwargs["thinking_config"] = types.ThinkingConfig(
+                    thinking_level=types.ThinkingLevel.LOW
+                )
             response = client.models.generate_content(
                 model=candidate,
                 contents=f"Audit this daily brief JSON:\n{brief.model_dump_json(indent=2)}",
-                config=types.GenerateContentConfig(
-                    system_instruction=system_prompt,
-                    temperature=0.1,
-                    response_mime_type="application/json",
-                    response_schema=LLMJudgeScore,
-                ),
+                config=types.GenerateContentConfig(**gen_kwargs),
             )
             if getattr(response, "parsed", None) is not None and isinstance(
                 response.parsed, LLMJudgeScore

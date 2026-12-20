@@ -786,8 +786,8 @@ def test_podcast_genai_client_sets_bounded_http_options_and_gdelt_circuit_breake
 
 def test_load_brief_config_sets_podcast_and_fallback_models() -> None:
     config = load_brief_config()
-    assert config.llm.fact_extraction_model == "gemini-4-hydrogen"
-    assert config.llm.synthesis_model == "gemini-4-hydrogen"
+    assert config.llm.fact_extraction_model == "gemini-4-helium"
+    assert config.llm.synthesis_model == "gemini-4-helium"
     assert config.llm.podcast_model == "gemini-4-helium"
     assert config.llm.fallback_models == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
 

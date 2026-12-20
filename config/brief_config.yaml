@@ -19,11 +19,11 @@ brief:
   run_llm_eval: false
 
 llm:
-  # Primary analysis uses gemini-4-hydrogen (Free Tier); podcasts use gemini-4-helium
-  # for fast, high-accuracy long-audio/transcript takeaway extraction (~7s on 100m transcripts)
-  # without consuming gemini-4-hydrogen's quota. Both fall back cleanly on 503/429.
-  fact_extraction_model: "gemini-4-hydrogen"
-  synthesis_model: "gemini-4-hydrogen"
+  # All primary stages (Pass 1 fact extraction, Pass 2 synthesis, and podcast extraction)
+  # use gemini-4-helium on Paid Tier for fast, consistent quality with low latency.
+  # Both fallbacks stay configured as safety nets on transient 503/504/429 errors.
+  fact_extraction_model: "gemini-4-helium"
+  synthesis_model: "gemini-4-helium"
   podcast_model: "gemini-4-helium"
   fallback_models:
     - "gemini-3.8-flash"

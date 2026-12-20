@@ -108,6 +108,45 @@ def _serialize_clusters(clusters: list[StoryCluster]) -> str:
     return json.dumps(payload, separators=(",", ":"))
 
 
+_CORE_TECH_DOMAIN_IDS = frozenset(
+    {"ai_cloud_compute", "semiconductors_supply_chain", "cybersecurity_enterprise"}
+)
+
+
+def _partition_core_domain_batches(
+    core_domains: list[dict[str, object]],
+    core_clusters: list[StoryCluster],
+) -> list[tuple[list[dict[str, object]], list[StoryCluster]]]:
+    """Split core news domains into two balanced batches to prevent output fatigue and timeouts."""
+    counts_by_domain: dict[str, int] = {}
+    for c in core_clusters:
+        counts_by_domain[c.domain_id] = counts_by_domain.get(c.domain_id, 0) + 1
+
+    active_domains = [
+        d for d in core_domains if counts_by_domain.get(str(d["domain_id"]), 0) > 0
+    ]
+    if not active_domains:
+        return []
+
+    tech_group = [d for d in active_domains if str(d["domain_id"]) in _CORE_TECH_DOMAIN_IDS]
+    other_group = [d for d in active_domains if str(d["domain_id"]) not in _CORE_TECH_DOMAIN_IDS]
+    if tech_group and other_group:
+        domain_groups = [tech_group, other_group]
+    elif len(active_domains) > 3:
+        mid = (len(active_domains) + 1) // 2
+        domain_groups = [active_domains[:mid], active_domains[mid:]]
+    else:
+        domain_groups = [active_domains]
+
+    batches: list[tuple[list[dict[str, object]], list[StoryCluster]]] = []
+    for dom_group in domain_groups:
+        ids = {str(d["domain_id"]) for d in dom_group}
+        batch_clusters = [c for c in core_clusters if c.domain_id in ids]
+        if batch_clusters:
+            batches.append((dom_group, batch_clusters))
+    return batches
+
+
 def assemble_daily_brief(
     *,
     config: BriefConfig,
@@ -407,14 +446,24 @@ class GeminiBriefAnalyzer:
         shared_news_ids = {d.id for d in config.domains if d.section_type == "news"}
         isolated_ids = {d.id for d in config.domains if d.section_type != "news"}
 
-        core_domains_payload = [
-            {
-                "domain_id": d.id,
-                "domain_name": d.name,
-                "short_label": d.short_label,
-                "section_type": d.section_type,
-                "max_stories": d.max_stories or config.brief.max_stories_per_domain_in_brief,
+        cluster_counts_by_domain: dict[str, int] = {}
+        for c in clusters:
+            cluster_counts_by_domain[c.domain_id] = cluster_counts_by_domain.get(c.domain_id, 0) + 1
+
+        def _domain_spec(d: object) -> dict[str, object]:
+            max_cap = getattr(d, "max_stories", None) or config.brief.max_stories_per_domain_in_brief
+            available = cluster_counts_by_domain.get(getattr(d, "id"), 0)
+            return {
+                "domain_id": getattr(d, "id"),
+                "domain_name": getattr(d, "name"),
+                "short_label": getattr(d, "short_label"),
+                "section_type": getattr(d, "section_type"),
+                "min_stories": min(2, available, max_cap),
+                "max_stories": max_cap,
             }
+
+        core_domains_payload = [
+            _domain_spec(d)
             for d in config.domains
             if d.section_type == "news"
         ]
@@ -431,9 +480,11 @@ class GeminiBriefAnalyzer:
                 dedicated_clusters_for_llm.append(c)
 
         extracted_stories: list[ExtractedFactStory] = []
+        seen_cluster_ids: set[str] = set()
         for c in pre_extracted_clusters:
             draft = c.articles[0].pre_extracted_story
             assert draft is not None
+            seen_cluster_ids.add(c.cluster_id)
             extracted_stories.append(
                 ExtractedFactStory(
                     cluster_id=c.cluster_id,
@@ -453,43 +504,44 @@ class GeminiBriefAnalyzer:
 
         if core_clusters:
             core_domains_for_prompt = core_domains_payload or [
-                {
-                    "domain_id": d.id,
-                    "domain_name": d.name,
-                    "short_label": d.short_label,
-                    "section_type": d.section_type,
-                    "max_stories": d.max_stories or config.brief.max_stories_per_domain_in_brief,
-                }
-                for d in config.domains
+                _domain_spec(d) for d in config.domains
             ]
-            pass1_core_prompt = build_pass1_user_prompt(
-                clusters_json=_serialize_clusters(core_clusters),
-                audience_role=config.brief.audience_role,
-                audience_focus=config.brief.audience_focus,
-                max_per_domain=config.brief.max_stories_per_domain_in_brief,
-                paragraphs_per_story=config.brief.paragraphs_per_story,
-                domains_json=json.dumps(core_domains_for_prompt, separators=(",", ":")),
-                allow_reclassification=True,
-            )
-            core_out = self._call_structured(
-                model=self.fact_model,
-                system_instruction=PASS1_SYSTEM_PROMPT,
-                user_prompt=pass1_core_prompt,
-                schema=Pass1ExtractionOutput,
-                thinking_level="LOW",
-            )
-            extracted_stories.extend(core_out.stories)
+            core_batches = _partition_core_domain_batches(core_domains_for_prompt, core_clusters)
+            for batch_idx, (batch_domains, batch_clusters) in enumerate(core_batches, start=1):
+                logger.info(
+                    "Pass 1 Core Batch %d/%d (%s): Extracting neutral facts across %d clusters (%s)...",
+                    batch_idx,
+                    len(core_batches),
+                    self._ordered_candidates(self.fact_model)[0],
+                    len(batch_clusters),
+                    ", ".join(str(d["domain_id"]) for d in batch_domains),
+                )
+                pass1_core_prompt = build_pass1_user_prompt(
+                    clusters_json=_serialize_clusters(batch_clusters),
+                    audience_role=config.brief.audience_role,
+                    audience_focus=config.brief.audience_focus,
+                    min_per_domain=2,
+                    max_per_domain=config.brief.max_stories_per_domain_in_brief,
+                    paragraphs_per_story=config.brief.paragraphs_per_story,
+                    domains_json=json.dumps(batch_domains, separators=(",", ":")),
+                    allow_reclassification=True,
+                )
+                core_out = self._call_structured(
+                    model=self.fact_model,
+                    system_instruction=PASS1_SYSTEM_PROMPT,
+                    user_prompt=pass1_core_prompt,
+                    schema=Pass1ExtractionOutput,
+                    thinking_level="LOW",
+                )
+                for story in core_out.stories:
+                    if story.cluster_id not in seen_cluster_ids:
+                        seen_cluster_ids.add(story.cluster_id)
+                        extracted_stories.append(story)
 
         if dedicated_clusters_for_llm:
             needed_dedicated_ids = {c.domain_id for c in dedicated_clusters_for_llm}
             dedicated_domains_payload = [
-                {
-                    "domain_id": d.id,
-                    "domain_name": d.name,
-                    "short_label": d.short_label,
-                    "section_type": d.section_type,
-                    "max_stories": d.max_stories or config.brief.max_stories_per_domain_in_brief,
-                }
+                _domain_spec(d)
                 for d in config.domains
                 if d.id in needed_dedicated_ids
             ]
@@ -502,6 +554,7 @@ class GeminiBriefAnalyzer:
                 clusters_json=_serialize_clusters(dedicated_clusters_for_llm),
                 audience_role=config.brief.audience_role,
                 audience_focus=config.brief.audience_focus,
+                min_per_domain=2,
                 max_per_domain=config.brief.max_stories_per_domain_in_brief,
                 paragraphs_per_story=config.brief.paragraphs_per_story,
                 domains_json=json.dumps(dedicated_domains_payload, separators=(",", ":")),
@@ -514,7 +567,10 @@ class GeminiBriefAnalyzer:
                 schema=Pass1ExtractionOutput,
                 thinking_level="LOW",
             )
-            extracted_stories.extend(dedicated_out.stories)
+            for story in dedicated_out.stories:
+                if story.cluster_id not in seen_cluster_ids:
+                    seen_cluster_ids.add(story.cluster_id)
+                    extracted_stories.append(story)
 
         pass1 = Pass1ExtractionOutput(stories=extracted_stories)
 

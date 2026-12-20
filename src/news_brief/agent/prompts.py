@@ -39,8 +39,10 @@ ingestion `domain_id`. Route strictly by these boundaries:
      financial/enterprise cyber alerts, and enterprise IT/DNS operational resilience.
    - `us_international_politics`: Legislation, elections, executive/judicial governance disputes, \
      alliances/summits (G20, NATO), diplomacy, and geopolitical/regional events.
-6. MATERIALITY FILTER: Select the most consequential stories per domain (up to the requested cap) \
-and rate each HIGH, MEDIUM, or MONITOR based on strategic relevance to a leading technology company.
+6. MATERIALITY & COMPLETE COVERAGE: Select the most consequential stories for EVERY domain \
+in CONFIGURED DOMAINS — meeting each domain's `min_stories` floor (up to `max_stories`) so no \
+active section with input clusters is skipped — and rate each HIGH, MEDIUM, or MONITOR based on \
+strategic relevance to a leading technology company.
 7. NO FABRICATION: Never invent statistics, quotes, dates, or entities not grounded in the input. \
 If an article snippet is short, unpack the verified mechanics, structural context, and decision implications \
 cleanly without inventing unstated figures.
@@ -130,12 +132,14 @@ def build_pass1_user_prompt(
     audience_role: str,
     audience_focus: str,
     max_per_domain: int,
+    min_per_domain: int = 2,
     paragraphs_per_story: int = 3,
     domains_json: str = "",
     allow_reclassification: bool = True,
 ) -> str:
     min_p = max(3, min(paragraphs_per_story, 4))
     max_p = 4
+    min_floor = max(1, min(min_per_domain, max_per_domain))
     domains_block = f"CONFIGURED DOMAINS:\n{domains_json}\n\n" if domains_json else ""
     routing_instruction = (
         "assign the best-fitting valid `domain_id` from CONFIGURED DOMAINS based on the story's "
@@ -146,8 +150,9 @@ def build_pass1_user_prompt(
     return (
         f"Audience Role: {audience_role}\n"
         f"Strategic Lens: {audience_focus}\n"
-        f"Selection Cap: Return at most {max_per_domain} highest-impact stories per domain_id "
-        f"(or the domain's `max_stories` override in CONFIGURED DOMAINS when specified).\n"
+        f"Selection Target: For EVERY domain_id in CONFIGURED DOMAINS, return between {min_floor} and "
+        f"{max_per_domain} highest-impact stories (strictly honoring each domain's `min_stories` floor "
+        "and `max_stories` cap in CONFIGURED DOMAINS; never leave any configured domain empty).\n"
         f"Depth Requirement: Write {min_p} to {max_p} rich, fact-dense paragraphs in `detailed_analysis` "
         "for EVERY selected story, alongside 3-4 scannable bullets in `key_facts`.\n\n"
         "Analyze the following clustered news reports. Preserve each story's exact `cluster_id`, "

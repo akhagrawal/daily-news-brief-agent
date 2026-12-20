@@ -38,11 +38,12 @@ class _FakeGeminiModels:
         schema = getattr(config, "response_schema", None)
         sys_inst = str(getattr(config, "system_instruction", ""))
         if schema is Pass1ExtractionOutput:
-            out = (
-                self._pass1_dedicated
-                if "NO CROSS-DOMAIN RECLASSIFICATION" in sys_inst
-                else self._pass1_core
-            )
+            if "NO CROSS-DOMAIN RECLASSIFICATION" in sys_inst:
+                out = self._pass1_dedicated
+            else:
+                out = Pass1ExtractionOutput(
+                    stories=[s for s in self._pass1_core.stories if s.cluster_id in contents]
+                )
             return SimpleNamespace(parsed=out, text=out.model_dump_json())
         if schema is Pass2SynthesisOutput:
             return SimpleNamespace(parsed=self._pass2, text=self._pass2.model_dump_json())
@@ -162,16 +163,21 @@ def test_gemini_analyzer_runs_two_passes_and_preserves_verified_urls() -> None:
         brief_date="2026-12-06",
     )
 
-    # 2 Pass 1 batches (Core + Dedicated) + 1 Pass 2 synthesis
-    assert len(fake_models.calls) == 3
+    # 3 Pass 1 batches (Core Tech + Core Macro/Policy + Dedicated) + 1 Pass 2 synthesis
+    assert len(fake_models.calls) == 4
     assert fake_models.calls[0]["model"] == "gemini-2.5-flash"
     assert fake_models.calls[1]["model"] == "gemini-2.5-flash"
-    assert fake_models.calls[2]["model"] == "gemini-2.5-pro"
+    assert fake_models.calls[2]["model"] == "gemini-2.5-flash"
+    assert fake_models.calls[3]["model"] == "gemini-2.5-pro"
 
     assert '"ai_cloud_compute"' in str(fake_models.calls[0]["contents"])
+    assert '"geopolitics_trade_regulation"' not in str(fake_models.calls[0]["contents"])
     assert '"frontier_labs_tech_blogs"' not in str(fake_models.calls[0]["contents"])
-    assert '"frontier_labs_tech_blogs"' in str(fake_models.calls[1]["contents"])
+    assert '"geopolitics_trade_regulation"' in str(fake_models.calls[1]["contents"])
     assert '"ai_cloud_compute"' not in str(fake_models.calls[1]["contents"])
+    assert '"frontier_labs_tech_blogs"' not in str(fake_models.calls[1]["contents"])
+    assert '"frontier_labs_tech_blogs"' in str(fake_models.calls[2]["contents"])
+    assert '"ai_cloud_compute"' not in str(fake_models.calls[2]["contents"])
 
     all_stories = [s for sec in brief.domain_sections for s in sec.stories]
     story_one = next(s for s in all_stories if s.cluster_id == first_cluster.cluster_id)
@@ -342,11 +348,15 @@ def test_gemini_analyzer_reclassifies_domain_and_includes_rigor_prompts() -> Non
     assert sections_by_id["ai_cloud_compute"].stories[0].domain_id == "ai_cloud_compute"
     assert sections_by_id["palo_alto_networks_news"].section_type == "dedicated_topic"
 
-    pass1_core_call = fake_models.calls[0]
-    pass1_ded_call = fake_models.calls[1]
-    pass2_call = fake_models.calls[2]
-    assert "CONFIGURED DOMAINS:" in str(pass1_core_call["contents"])
-    assert "OVERRIDE FEED DRIFT" in str(pass1_core_call["config"].system_instruction)
+    pass1_core_batch1 = fake_models.calls[0]
+    pass1_core_batch2 = fake_models.calls[1]
+    pass1_ded_call = fake_models.calls[2]
+    pass2_call = fake_models.calls[3]
+    assert "CONFIGURED DOMAINS:" in str(pass1_core_batch1["contents"])
+    assert '"min_stories"' in str(pass1_core_batch1["contents"])
+    assert "between 2 and 3" in str(pass1_core_batch1["contents"])
+    assert "OVERRIDE FEED DRIFT" in str(pass1_core_batch1["config"].system_instruction)
+    assert "CONFIGURED DOMAINS:" in str(pass1_core_batch2["contents"])
     assert "NO CROSS-DOMAIN RECLASSIFICATION" in str(pass1_ded_call["config"].system_instruction)
     assert '"domain_name":"Macroeconomics, Markets & M&A"' in str(pass2_call["contents"])
     assert '"detailed_analysis"' not in str(pass2_call["contents"])
@@ -859,6 +869,137 @@ def test_shared_demoted_models_and_compact_serialize_clusters() -> None:
     )
     assert attempted_models == ["gemini-3.5-flash-lite", "gemini-3.5-flash-lite"]
     assert brief.metadata.models_used == ["gemini-3.5-flash-lite"]
+
+
+def test_pass1_core_splits_into_two_batches_and_bounds_min_stories_by_clusters() -> None:
+    import json
+
+    config = load_brief_config()
+    counts = {
+        "ai_cloud_compute": 3,
+        "semiconductors_supply_chain": 1,
+        "cybersecurity_enterprise": 2,
+        "geopolitics_trade_regulation": 2,
+        "macro_markets_ma": 2,
+        "us_international_politics": 2,
+    }
+    domain_map = {d.id: d for d in config.domains}
+    clusters: list[StoryCluster] = []
+    pass1_stories: list[ExtractedFactStory] = []
+    for dom_id, n in counts.items():
+        dom_cfg = domain_map[dom_id]
+        for idx in range(1, n + 1):
+            cid = f"{dom_id}_{idx:02d}"
+            clusters.append(
+                StoryCluster(
+                    cluster_id=cid,
+                    domain_id=dom_id,
+                    domain_name=dom_cfg.name,
+                    canonical_title=f"{dom_cfg.short_label} Event {idx}",
+                    articles=[
+                        RawArticle(
+                            title=f"{dom_cfg.short_label} Event {idx}",
+                            content="Concrete factual report.",
+                            url=f"https://example.com/{cid}",
+                            source_name="Example Wire",
+                            domain_id=dom_id,
+                            domain_name=dom_cfg.name,
+                            provider="rss",
+                        )
+                    ],
+                )
+            )
+            pass1_stories.append(
+                ExtractedFactStory(
+                    cluster_id=cid,
+                    domain_id=dom_id,
+                    neutral_headline=f"{dom_cfg.short_label} Headline {idx}",
+                    key_facts=["Fact 1.", "Fact 2."],
+                    detailed_analysis=["P1.", "P2.", "P3."],
+                    strategic_implication="Implication.",
+                    impact="MEDIUM",
+                )
+            )
+
+    pass2_out = Pass2SynthesisOutput(
+        executive_snapshot=["S1.", "S2.", "S3."],
+        cross_domain_connections=[
+            CrossDomainConnection(
+                title="Tech and Policy Link",
+                connected_domains=[
+                    domain_map["ai_cloud_compute"].name,
+                    domain_map["geopolitics_trade_regulation"].name,
+                ],
+                linked_headlines=["AI & Cloud Headline 1", "Geopolitics & Reg Headline 1"],
+                synthesis="Policy shifts shape AI buildouts.",
+                strategist_takeaway="Monitor compliance timelines.",
+                time_horizon="NEAR-TERM (3-12M)",
+            )
+        ],
+        domain_takeaways=[
+            DomainTakeaway(domain_id=dom_id, bottom_line="Takeaway.")
+            for dom_id in counts
+        ],
+        watchlist=[
+            WatchlistItem(
+                catalyst="C1",
+                domain=domain_map["ai_cloud_compute"].name,
+                expected_window="30 days",
+                strategic_trigger="Check capacity.",
+            ),
+            WatchlistItem(
+                catalyst="C2",
+                domain=domain_map["macro_markets_ma"].name,
+                expected_window="45 days",
+                strategic_trigger="Check rates.",
+            ),
+        ],
+    )
+
+    fake_models = _FakeGeminiModels(Pass1ExtractionOutput(stories=pass1_stories), pass2_out)
+    analyzer = GeminiBriefAnalyzer(
+        api_key="test-key",
+        fact_model="gemini-4-hydrogen",
+        synthesis_model="gemini-4-hydrogen",
+        client=SimpleNamespace(models=fake_models),  # type: ignore[arg-type]
+    )
+    brief = analyzer.analyze(
+        config=config,
+        clusters=clusters,
+        total_articles_ingested=len(clusters),
+        sources_used=["RSS"],
+        brief_date="2026-12-20",
+    )
+
+    # 2 Core batches + 1 Pass 2 (no dedicated clusters)
+    assert len(fake_models.calls) == 3
+
+    def _extract_domains_json(prompt_text: str) -> list[dict[str, object]]:
+        marker = "CONFIGURED DOMAINS:\n"
+        start = prompt_text.index(marker) + len(marker)
+        end = prompt_text.index("\n\nCLUSTERED INPUT:", start)
+        return json.loads(prompt_text[start:end])
+
+    batch1_domains = {
+        d["domain_id"]: d["min_stories"]
+        for d in _extract_domains_json(str(fake_models.calls[0]["contents"]))
+    }
+    batch2_domains = {
+        d["domain_id"]: d["min_stories"]
+        for d in _extract_domains_json(str(fake_models.calls[1]["contents"]))
+    }
+    assert batch1_domains == {
+        "ai_cloud_compute": 2,
+        "semiconductors_supply_chain": 1,
+        "cybersecurity_enterprise": 2,
+    }
+    assert batch2_domains == {
+        "geopolitics_trade_regulation": 2,
+        "macro_markets_ma": 2,
+        "us_international_politics": 2,
+    }
+    assert len(brief.domain_sections) == 6
+
 
 
 

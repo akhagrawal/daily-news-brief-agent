@@ -269,6 +269,53 @@
       background: var(--surface-subtle);
     }
 
+    .search-trigger-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 5px 10px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .search-trigger-btn:hover,
+    .search-trigger-btn:focus-visible {
+      border-color: var(--accent);
+      background: var(--surface-subtle);
+      outline: none;
+    }
+
+    .search-trigger-btn svg {
+      color: var(--ink-muted);
+      flex-shrink: 0;
+    }
+
+    .search-kbd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10.5px;
+      font-weight: 600;
+      line-height: 1;
+      color: var(--ink-muted);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 2px 5px;
+    }
+
+    .saved-badge {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--horizon-ink);
+    }
+
     /* --- Page Shell: Calm Sticky TOC + Focused Reading Column --- */
     .shell {
       max-width: 1120px;
@@ -365,6 +412,12 @@
       background: var(--accent-warm);
       border-radius: 99px;
       transition: width 0.25s ease;
+    }
+
+    .saved-tracker-row {
+      margin-top: 10px;
+      font-size: 12px;
+      color: var(--ink-muted);
     }
 
     /* --- Mobile Jump Strip (hidden on desktop; sticky inside .topbar on <= 1020px) --- */
@@ -674,7 +727,18 @@
     .story {
       padding: 20px 0 28px 0;
       border-bottom: 1px solid var(--border);
-      transition: opacity 0.2s ease;
+      scroll-margin-top: calc(var(--topbar-height, 62px) + 18px);
+      transition: opacity 0.2s ease, background-color 0.25s ease;
+    }
+
+    .story.is-search-hit {
+      background: var(--horizon-bg);
+      border-radius: 10px;
+      padding-left: 14px;
+      padding-right: 14px;
+      margin-left: -14px;
+      margin-right: -14px;
+      box-shadow: 0 0 0 1px var(--accent-warm);
     }
 
     .story:last-child {
@@ -735,6 +799,14 @@
       padding-left: 2px;
     }
 
+    .story-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .save-story-btn,
     .mark-read-btn {
       background: transparent;
       border: 1px solid var(--border);
@@ -746,11 +818,19 @@
       border-radius: 6px;
       cursor: pointer;
       transition: all 0.15s ease;
+      white-space: nowrap;
     }
 
+    .save-story-btn:hover,
     .mark-read-btn:hover {
       color: var(--ink);
       border-color: var(--accent);
+    }
+
+    .story.is-saved .save-story-btn {
+      background: var(--horizon-bg);
+      color: var(--horizon-ink);
+      border-color: transparent;
     }
 
     .story.is-read .mark-read-btn {
@@ -912,6 +992,246 @@
       margin-bottom: 18px;
     }
 
+    /* --- Saved Stories Across Archive Panel --- */
+    .saved-archive-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px;
+      margin-bottom: 22px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .saved-archive-title {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+      margin: 0 0 10px 0;
+    }
+
+    .saved-archive-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    .saved-archive-item {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 0;
+      border-top: 1px solid var(--border);
+    }
+
+    .saved-archive-item:first-child {
+      border-top: none;
+      padding-top: 2px;
+    }
+
+    .saved-archive-link {
+      font-family: "Newsreader", Georgia, serif;
+      font-size: 15.5px;
+      font-weight: 600;
+      line-height: 1.3;
+      color: var(--accent-link);
+      text-decoration: none;
+    }
+
+    .saved-archive-link:hover {
+      text-decoration: underline;
+    }
+
+    .saved-archive-meta {
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-top: 2px;
+    }
+
+    .saved-remove-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--ink-muted);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .saved-remove-btn:hover {
+      color: var(--high-ink);
+      border-color: var(--high-ink);
+    }
+
+    /* --- Cross-Day Search Modal --- */
+    .search-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 200;
+      background: rgba(15, 23, 42, 0.55);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      display: none;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 72px 16px 24px 16px;
+    }
+
+    .search-modal-backdrop.is-open {
+      display: flex;
+    }
+
+    .search-modal {
+      width: 100%;
+      max-width: 680px;
+      max-height: 82vh;
+      display: flex;
+      flex-direction: column;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: var(--shadow-md);
+      overflow: hidden;
+    }
+
+    .search-input-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .search-input-row svg {
+      color: var(--ink-muted);
+      flex-shrink: 0;
+    }
+
+    .search-input {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      background: transparent;
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 15px;
+      outline: none;
+    }
+
+    .search-input::placeholder {
+      color: var(--ink-muted);
+    }
+
+    .search-close-btn {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      color: var(--ink-muted);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .search-close-btn:hover {
+      color: var(--ink);
+      border-color: var(--accent);
+    }
+
+    .search-scope-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 8px 14px;
+      background: var(--surface-subtle);
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    .search-results {
+      overflow-y: auto;
+      padding: 8px;
+      flex: 1;
+      min-height: 120px;
+    }
+
+    .search-empty {
+      padding: 28px 16px;
+      text-align: center;
+      font-size: 13.5px;
+      color: var(--ink-muted);
+    }
+
+    .search-result-item {
+      display: block;
+      width: 100%;
+      text-align: left;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: inherit;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
+      margin-bottom: 2px;
+    }
+
+    .search-result-item:hover,
+    .search-result-item:focus-visible {
+      background: var(--surface-subtle);
+      border-color: var(--border);
+      outline: none;
+    }
+
+    .search-result-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 4px;
+      font-size: 11px;
+      color: var(--ink-muted);
+    }
+
+    .search-result-date {
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .search-result-headline {
+      font-family: "Newsreader", Georgia, serif;
+      font-size: 16.5px;
+      font-weight: 600;
+      line-height: 1.3;
+      color: var(--ink);
+      margin-bottom: 4px;
+    }
+
+    .search-result-snippet {
+      font-size: 12.75px;
+      line-height: 1.48;
+      color: var(--ink-body);
+    }
+
+    .search-hit-mark {
+      background: var(--horizon-bg);
+      color: var(--horizon-ink);
+      border-radius: 3px;
+      padding: 0 2px;
+    }
+
     /* --- Footer --- */
     .site-footer {
       margin-top: 44px;
@@ -950,10 +1270,27 @@
       }
       .topbar-inner {
         padding: 8px 14px;
-        gap: 8px;
+        gap: 6px;
       }
       .controls-group {
-        gap: 6px;
+        gap: 5px;
+      }
+      .seg-btn {
+        padding: 4px 7px;
+        font-size: 11.5px;
+      }
+      .search-trigger-btn {
+        padding: 4.5px 8px;
+        font-size: 11.5px;
+      }
+      .search-kbd {
+        display: none;
+      }
+      .search-modal-backdrop {
+        padding: 20px 10px 16px 10px;
+      }
+      .search-modal {
+        max-height: 88vh;
       }
       .mobile-jump {
         padding: 7px 14px 8px 14px;
@@ -1018,14 +1355,31 @@
       </div>
 
       <div class="controls-group">
+        <button
+          type="button"
+          class="search-trigger-btn"
+          id="searchOpenBtn"
+          aria-label="Search stories"
+          title="Search across all briefs (/)"
+        >
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <span>Search</span>
+          <kbd class="search-kbd">/</kbd>
+        </button>
+
         <div class="segmented" role="group" aria-label="Reading depth">
           <button type="button" class="seg-btn" id="modeFull" aria-pressed="true">Full Read</button>
           <button type="button" class="seg-btn" id="modeSkim" aria-pressed="false">Quick Skim</button>
         </div>
 
-        <div class="segmented" role="group" aria-label="Impact filter">
-          <button type="button" class="seg-btn" id="filterAll" aria-pressed="true">All</button>
-          <button type="button" class="seg-btn" id="filterHigh" aria-pressed="false">High Impact</button>
+        <div class="segmented" role="group" aria-label="Story filter">
+          <button type="button" class="seg-btn" id="filterAll" data-filter-mode="all" aria-pressed="true">All</button>
+          <button type="button" class="seg-btn" id="filterHigh" data-filter-mode="high" aria-pressed="false">High Impact</button>
+          <button type="button" class="seg-btn" id="filterUnread" data-filter-mode="unread" aria-pressed="false">Unread</button>
+          <button type="button" class="seg-btn" id="filterSaved" data-filter-mode="saved" aria-pressed="false">Saved<span class="saved-badge" id="savedFilterCount"></span></button>
         </div>
 
         <div class="segmented" role="group" aria-label="Font size">
@@ -1083,11 +1437,18 @@
       <div class="read-tracker">
         <div>Stories read: <strong id="readCounter">0 / {{ brief.metadata.total_stories_published }}</strong></div>
         <div class="read-bar"><div class="read-bar-fill" id="readBarFill"></div></div>
+        <div class="saved-tracker-row">Saved stories: <strong id="savedCounter">0</strong></div>
       </div>
     </aside>
 
     <!-- Focused Editorial Reading Column -->
-    <main class="reader" id="briefMain" data-brief-date="{{ brief.metadata.brief_date }}">
+    <main
+      class="reader"
+      id="briefMain"
+      data-brief-date="{{ brief.metadata.brief_date }}"
+      data-search-index="{{ search_index_href }}"
+      data-briefs-prefix="{{ briefs_prefix }}"
+    >
       <header class="masthead">
         <p class="masthead-date">Daily Intelligence Brief · {{ brief.metadata.brief_date }}</p>
         <h1>{{ brief.title }}</h1>
@@ -1147,6 +1508,7 @@
         <div class="empty-filter-note" id="emptyFilterNote">
           No stories match the current filter. Switch back to <strong>All</strong> above to view every topic.
         </div>
+        <div class="saved-archive-panel" id="savedArchivePanel" style="display: none;"></div>
 
         {% for section in brief.domain_sections %}
         <div class="domain-section" id="domain-{{ section.domain_id }}">
@@ -1163,7 +1525,10 @@
           {% for story in section.stories %}
           <article
             class="story"
+            id="story-{{ story.cluster_id }}"
             data-story-id="{{ story.cluster_id }}"
+            data-domain-id="{{ section.domain_id }}"
+            data-domain-label="{{ section.short_label }}"
             data-impact="{{ story.impact }}"
           >
             <div class="story-meta-bar">
@@ -1197,9 +1562,18 @@
                 {% endif %}
               </div>
 
-              <button type="button" class="mark-read-btn" data-toggle-read="{{ story.cluster_id }}">
-                Mark read
-              </button>
+              <div class="story-actions">
+                <button
+                  type="button"
+                  class="save-story-btn"
+                  data-toggle-save="{{ story.cluster_id }}"
+                  aria-pressed="false"
+                  title="Bookmark this story"
+                >☆ Save</button>
+                <button type="button" class="mark-read-btn" data-toggle-read="{{ story.cluster_id }}">
+                  Mark read
+                </button>
+              </div>
             </div>
 
             <h4 class="story-title">{{ story.neutral_headline }}</h4>
@@ -1279,13 +1653,54 @@
     </main>
   </div>
 
+  <!-- Cross-Day Search Modal -->
+  <div
+    class="search-modal-backdrop"
+    id="searchModal"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Search daily briefs"
+    hidden
+  >
+    <div class="search-modal">
+      <div class="search-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input
+          type="search"
+          class="search-input"
+          id="searchInput"
+          placeholder="Search headlines, facts, implications, sources, or dates..."
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button type="button" class="search-close-btn" id="searchCloseBtn">Esc</button>
+      </div>
+      <div class="search-scope-bar">
+        <div class="segmented" role="group" aria-label="Search scope">
+          <button type="button" class="seg-btn" id="searchScopeAll" aria-pressed="true">All Archive</button>
+          <button type="button" class="seg-btn" id="searchScopeCurrent" aria-pressed="false">This Brief</button>
+        </div>
+        <span id="searchStatus">Loading archive index...</span>
+      </div>
+      <div class="search-results" id="searchResults">
+        <div class="search-empty">Start typing to search across today's brief and the archive.</div>
+      </div>
+    </div>
+  </div>
+
   <script>
     (function () {
       const root = document.documentElement;
       const body = document.body;
       const mainEl = document.getElementById("briefMain");
       const briefDate = mainEl ? mainEl.dataset.briefDate : "latest";
+      const searchIndexHref = mainEl && mainEl.dataset.searchIndex ? mainEl.dataset.searchIndex : "data/search_index.json";
+      const briefsPrefix = mainEl && typeof mainEl.dataset.briefsPrefix === "string" ? mainEl.dataset.briefsPrefix : "briefs/";
       const readStorageKey = "strategic_brief_read_" + briefDate;
+      const savedStorageKey = "strategic_brief_saved_v1";
 
       // 0. Sync sticky header height into --topbar-height for accurate anchor jumps & scroll-spy
       const topbarEl = document.getElementById("topbar");
@@ -1450,49 +1865,104 @@
       if (modeFull) modeFull.addEventListener("click", () => setSkimMode(false));
       if (modeSkim) modeSkim.addEventListener("click", () => setSkimMode(true));
 
-      // 5. Impact filter (All vs High Impact)
-      const filterAll = document.getElementById("filterAll");
-      const filterHigh = document.getElementById("filterHigh");
+      // 5. Shared story/section refs & persistent state (read + saved bookmarks)
       const stories = Array.from(document.querySelectorAll(".story"));
       const domainSections = Array.from(document.querySelectorAll(".domain-section"));
       const emptyFilterNote = document.getElementById("emptyFilterNote");
+      const savedArchivePanel = document.getElementById("savedArchivePanel");
+      const filterBtns = Array.from(document.querySelectorAll("[data-filter-mode]"));
+      let activeFilter = "all";
 
-      function applyImpactFilter(highOnly) {
-        if (filterAll) filterAll.setAttribute("aria-pressed", String(!highOnly));
-        if (filterHigh) filterHigh.setAttribute("aria-pressed", String(highOnly));
-        let visibleCount = 0;
-        stories.forEach((el) => {
-          const match = !highOnly || el.dataset.impact === "HIGH";
-          el.classList.toggle("is-hidden", !match);
-          if (match) visibleCount += 1;
-        });
-        domainSections.forEach((sec) => {
-          const hasVisible = sec.querySelector(".story:not(.is-hidden)") !== null;
-          sec.style.display = hasVisible ? "" : "none";
-          const mobilePill = mobileJumpEl
-            ? mobileJumpEl.querySelector('a[href="#' + sec.id + '"]')
-            : null;
-          if (mobilePill) mobilePill.style.display = hasVisible ? "" : "none";
-          const tocSub = document.querySelector('.toc-sub[href="#' + sec.id + '"]');
-          if (tocSub && tocSub.parentElement) {
-            tocSub.parentElement.style.display = hasVisible ? "" : "none";
-          }
-        });
-        if (emptyFilterNote) emptyFilterNote.style.display = visibleCount === 0 ? "block" : "none";
-        updateActiveNav();
-      }
-      if (filterAll) filterAll.addEventListener("click", () => applyImpactFilter(false));
-      if (filterHigh) filterHigh.addEventListener("click", () => applyImpactFilter(true));
-
-      // 6. Mark-as-Read persistence per brief date
       let readSet = new Set();
       try {
-        const stored = JSON.parse(localStorage.getItem(readStorageKey) || "[]");
-        if (Array.isArray(stored)) readSet = new Set(stored);
+        const storedRead = JSON.parse(localStorage.getItem(readStorageKey) || "[]");
+        if (Array.isArray(storedRead)) readSet = new Set(storedRead);
       } catch (_) {}
+
+      let savedMap = {};
+      try {
+        const storedSaved = JSON.parse(localStorage.getItem(savedStorageKey) || "{}");
+        if (storedSaved && typeof storedSaved === "object" && !Array.isArray(storedSaved)) {
+          savedMap = storedSaved;
+        }
+      } catch (_) {}
+
+      function savedKey(date, clusterId) {
+        return date + "::" + clusterId;
+      }
+
+      function isStorySaved(date, clusterId) {
+        return Boolean(savedMap[savedKey(date, clusterId)]);
+      }
+
+      function persistSavedMap() {
+        try { localStorage.setItem(savedStorageKey, JSON.stringify(savedMap)); } catch (_) {}
+      }
+
+      function renderSavedArchivePanel() {
+        if (!savedArchivePanel) return;
+        if (activeFilter !== "saved") {
+          savedArchivePanel.style.display = "none";
+          return;
+        }
+        const otherSaved = Object.values(savedMap)
+          .filter((item) => item && item.brief_date && item.brief_date !== briefDate)
+          .sort((a, b) => (b.saved_at || "").localeCompare(a.saved_at || ""));
+
+        savedArchivePanel.textContent = "";
+        if (otherSaved.length === 0) {
+          savedArchivePanel.style.display = "none";
+          return;
+        }
+
+        const heading = document.createElement("p");
+        heading.className = "saved-archive-title";
+        heading.textContent = "Saved From Other Days (" + otherSaved.length + ")";
+        savedArchivePanel.appendChild(heading);
+
+        const list = document.createElement("ul");
+        list.className = "saved-archive-list";
+        otherSaved.forEach((item) => {
+          const li = document.createElement("li");
+          li.className = "saved-archive-item";
+
+          const left = document.createElement("div");
+          const link = document.createElement("a");
+          link.className = "saved-archive-link";
+          link.href = briefsPrefix + item.brief_date + ".html#story-" + item.cluster_id;
+          link.textContent = item.headline || item.cluster_id;
+          left.appendChild(link);
+
+          const meta = document.createElement("div");
+          meta.className = "saved-archive-meta";
+          const parts = [item.brief_date];
+          if (item.domain_label) parts.push(item.domain_label);
+          if (item.impact) parts.push(item.impact);
+          meta.textContent = parts.join(" · ");
+          left.appendChild(meta);
+
+          const removeBtn = document.createElement("button");
+          removeBtn.type = "button";
+          removeBtn.className = "saved-remove-btn";
+          removeBtn.textContent = "Remove";
+          removeBtn.addEventListener("click", () => {
+            delete savedMap[savedKey(item.brief_date, item.cluster_id)];
+            persistSavedMap();
+            syncSavedUI();
+          });
+
+          li.appendChild(left);
+          li.appendChild(removeBtn);
+          list.appendChild(li);
+        });
+        savedArchivePanel.appendChild(list);
+        savedArchivePanel.style.display = "block";
+      }
 
       const readCounter = document.getElementById("readCounter");
       const readBarFill = document.getElementById("readBarFill");
+      const savedCounter = document.getElementById("savedCounter");
+      const savedFilterCount = document.getElementById("savedFilterCount");
 
       function syncReadUI() {
         stories.forEach((storyEl) => {
@@ -1508,6 +1978,85 @@
         if (readBarFill) readBarFill.style.width = total > 0 ? ((done / total) * 100) + "%" : "0%";
       }
 
+      function syncSavedUI() {
+        stories.forEach((storyEl) => {
+          const id = storyEl.dataset.storyId;
+          const isSaved = isStorySaved(briefDate, id);
+          storyEl.classList.toggle("is-saved", isSaved);
+          const btn = storyEl.querySelector("[data-toggle-save]");
+          if (btn) {
+            btn.setAttribute("aria-pressed", String(isSaved));
+            btn.textContent = isSaved ? "★ Saved" : "☆ Save";
+          }
+        });
+        const currentSaved = stories.filter((el) => isStorySaved(briefDate, el.dataset.storyId)).length;
+        const totalSaved = Object.keys(savedMap).length;
+        if (savedFilterCount) savedFilterCount.textContent = currentSaved > 0 ? " (" + currentSaved + ")" : "";
+        if (savedCounter) {
+          savedCounter.textContent = totalSaved > currentSaved
+            ? currentSaved + " · " + totalSaved + " total"
+            : String(currentSaved);
+        }
+        renderSavedArchivePanel();
+        syncTopbarHeight();
+      }
+
+      function setEmptyNote(mode) {
+        if (!emptyFilterNote) return;
+        emptyFilterNote.textContent = "";
+        const messages = {
+          high: "No high-impact stories match the current filter. Switch back to ",
+          unread: "All stories in this brief are marked read. Switch back to ",
+          saved: "No saved stories in this brief yet. Click ☆ Save on any story or switch back to ",
+          all: "No stories match the current filter. Switch back to ",
+        };
+        emptyFilterNote.appendChild(document.createTextNode(messages[mode] || messages.all));
+        const strong = document.createElement("strong");
+        strong.textContent = "All";
+        emptyFilterNote.appendChild(strong);
+        emptyFilterNote.appendChild(document.createTextNode(" above to view every topic."));
+      }
+
+      // 6. Unified Story Filter (All / High Impact / Unread / Saved)
+      function applyStoryFilter(mode) {
+        activeFilter = mode || "all";
+        filterBtns.forEach((btn) => {
+          btn.setAttribute("aria-pressed", String(btn.dataset.filterMode === activeFilter));
+        });
+        let visibleCount = 0;
+        stories.forEach((el) => {
+          const id = el.dataset.storyId;
+          let match = true;
+          if (activeFilter === "high") match = el.dataset.impact === "HIGH";
+          else if (activeFilter === "unread") match = !readSet.has(id);
+          else if (activeFilter === "saved") match = isStorySaved(briefDate, id);
+          el.classList.toggle("is-hidden", !match);
+          if (match) visibleCount += 1;
+        });
+        domainSections.forEach((sec) => {
+          const hasVisible = sec.querySelector(".story:not(.is-hidden)") !== null;
+          sec.style.display = hasVisible ? "" : "none";
+          const mobilePill = mobileJumpEl
+            ? mobileJumpEl.querySelector('a[href="#' + sec.id + '"]')
+            : null;
+          if (mobilePill) mobilePill.style.display = hasVisible ? "" : "none";
+          const tocSub = document.querySelector('.toc-sub[href="#' + sec.id + '"]');
+          if (tocSub && tocSub.parentElement) {
+            tocSub.parentElement.style.display = hasVisible ? "" : "none";
+          }
+        });
+        if (emptyFilterNote) {
+          setEmptyNote(activeFilter);
+          emptyFilterNote.style.display = visibleCount === 0 ? "block" : "none";
+        }
+        renderSavedArchivePanel();
+        updateActiveNav();
+      }
+
+      filterBtns.forEach((btn) => {
+        btn.addEventListener("click", () => applyStoryFilter(btn.dataset.filterMode));
+      });
+
       document.querySelectorAll("[data-toggle-read]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const id = btn.dataset.toggleRead;
@@ -1515,9 +2064,36 @@
           else readSet.add(id);
           try { localStorage.setItem(readStorageKey, JSON.stringify(Array.from(readSet))); } catch (_) {}
           syncReadUI();
+          if (activeFilter === "unread") applyStoryFilter("unread");
         });
       });
+
+      document.querySelectorAll("[data-toggle-save]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const id = btn.dataset.toggleSave;
+          const key = savedKey(briefDate, id);
+          if (savedMap[key]) {
+            delete savedMap[key];
+          } else {
+            const storyEl = btn.closest(".story");
+            const titleEl = storyEl ? storyEl.querySelector(".story-title") : null;
+            savedMap[key] = {
+              brief_date: briefDate,
+              cluster_id: id,
+              headline: titleEl ? titleEl.textContent.trim() : id,
+              domain_label: storyEl ? storyEl.dataset.domainLabel || "" : "",
+              impact: storyEl ? storyEl.dataset.impact || "" : "",
+              saved_at: new Date().toISOString(),
+            };
+          }
+          persistSavedMap();
+          syncSavedUI();
+          if (activeFilter === "saved") applyStoryFilter("saved");
+        });
+      });
+
       syncReadUI();
+      syncSavedUI();
 
       // 7. Archive switcher navigation
       const archiveSelect = document.getElementById("archiveSelect");
@@ -1545,6 +2121,7 @@
       window.addEventListener("wheel", () => { navLockUntil = 0; }, { passive: true });
       window.addEventListener("scroll", scheduleActiveNav, { passive: true });
       window.addEventListener("resize", scheduleActiveNav, { passive: true });
+
       // 9. Local-timezone publication date formatting
       (function formatLocalStoryDates() {
         try {
@@ -1609,6 +2186,345 @@
           });
         } catch (_) {}
       })();
+
+      // 10. Cross-day search modal (current-page DOM fallback + lazy search_index.json merge)
+      const searchOpenBtn = document.getElementById("searchOpenBtn");
+      const searchModal = document.getElementById("searchModal");
+      const searchInput = document.getElementById("searchInput");
+      const searchCloseBtn = document.getElementById("searchCloseBtn");
+      const searchScopeAll = document.getElementById("searchScopeAll");
+      const searchScopeCurrent = document.getElementById("searchScopeCurrent");
+      const searchStatus = document.getElementById("searchStatus");
+      const searchResults = document.getElementById("searchResults");
+
+      let searchScope = "all";
+      let archiveFetchState = "idle"; // idle | loading | loaded | error
+      let highlightTimer = null;
+
+      const currentPageEntries = stories.map((el) => {
+        const domainSec = el.closest(".domain-section");
+        const domainTitleEl = domainSec ? domainSec.querySelector(".domain-banner h3") : null;
+        const headlineEl = el.querySelector(".story-title");
+        const impEl = el.querySelector(".story-implication");
+        const impText = impEl
+          ? impEl.textContent.replace(/^Strategic Implication\s*/i, "").trim()
+          : "";
+        return {
+          brief_date: briefDate,
+          cluster_id: el.dataset.storyId || "",
+          domain_id: el.dataset.domainId || "",
+          domain_name: domainTitleEl ? domainTitleEl.textContent.trim() : "",
+          short_label: el.dataset.domainLabel || "",
+          impact: el.dataset.impact || "MEDIUM",
+          headline: headlineEl ? headlineEl.textContent.trim() : "",
+          key_facts: Array.from(el.querySelectorAll(".facts-list li")).map((li) => li.textContent.trim()),
+          implication: impText,
+          sources: Array.from(el.querySelectorAll(".story-sources a")).map((a) => a.textContent.trim()),
+        };
+      });
+
+      let mergedEntries = currentPageEntries.slice();
+
+      function highlightStoryCard(storyEl) {
+        if (!storyEl) return;
+        if (highlightTimer) window.clearTimeout(highlightTimer);
+        document.querySelectorAll(".story.is-search-hit").forEach((el) => el.classList.remove("is-search-hit"));
+        storyEl.classList.add("is-search-hit");
+        highlightTimer = window.setTimeout(() => {
+          storyEl.classList.remove("is-search-hit");
+        }, 2200);
+      }
+
+      function jumpToCurrentStory(clusterId) {
+        const target = document.getElementById("story-" + clusterId);
+        if (!target) return;
+        if (target.classList.contains("is-hidden")) {
+          applyStoryFilter("all");
+        }
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+        try { history.replaceState(null, "", "#story-" + clusterId); } catch (_) {}
+        highlightStoryCard(target);
+      }
+
+      function appendHighlightedText(parent, text, tokens) {
+        if (!text) return;
+        if (!tokens || tokens.length === 0) {
+          parent.appendChild(document.createTextNode(text));
+          return;
+        }
+        const escaped = tokens
+          .filter(Boolean)
+          .sort((a, b) => b.length - a.length)
+          .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+        if (escaped.length === 0) {
+          parent.appendChild(document.createTextNode(text));
+          return;
+        }
+        const regex = new RegExp("(" + escaped.join("|") + ")", "gi");
+        let lastIdx = 0;
+        let match;
+        while ((match = regex.exec(text)) !== null) {
+          if (match.index > lastIdx) {
+            parent.appendChild(document.createTextNode(text.slice(lastIdx, match.index)));
+          }
+          const mark = document.createElement("mark");
+          mark.className = "search-hit-mark";
+          mark.textContent = match[0];
+          parent.appendChild(mark);
+          lastIdx = regex.lastIndex;
+          if (match[0].length === 0) break;
+        }
+        if (lastIdx < text.length) {
+          parent.appendChild(document.createTextNode(text.slice(lastIdx)));
+        }
+      }
+
+      function buildSnippet(entry, tokens) {
+        const candidates = [
+          ...(Array.isArray(entry.key_facts) ? entry.key_facts : []),
+          entry.implication || "",
+        ].filter(Boolean);
+        for (let i = 0; i < candidates.length; i += 1) {
+          const lower = candidates[i].toLowerCase();
+          if (tokens.some((tok) => lower.includes(tok))) {
+            return candidates[i].length > 180 ? candidates[i].slice(0, 177) + "..." : candidates[i];
+          }
+        }
+        const fallback = candidates[0] || "";
+        return fallback.length > 180 ? fallback.slice(0, 177) + "..." : fallback;
+      }
+
+      function updateSearchStatus(matchCount, totalPool, hasQuery) {
+        if (!searchStatus) return;
+        if (archiveFetchState === "loading") {
+          searchStatus.textContent = "Loading full archive index...";
+          return;
+        }
+        const scopeLabel = searchScope === "current" ? "this brief" : "all archive";
+        if (!hasQuery) {
+          if (archiveFetchState === "error" && searchScope === "all") {
+            searchStatus.textContent = "Archive unavailable offline — searching " + currentPageEntries.length + " stories in this brief";
+          } else {
+            searchStatus.textContent = totalPool + " stories indexed (" + scopeLabel + ")";
+          }
+          return;
+        }
+        const shown = Math.min(40, matchCount);
+        const suffix = matchCount > shown ? " (showing top " + shown + ")" : "";
+        searchStatus.textContent = matchCount + (matchCount === 1 ? " match" : " matches") + suffix;
+      }
+
+      function renderSearchResults() {
+        if (!searchResults || !searchInput) return;
+        const query = searchInput.value.trim().toLowerCase();
+        const tokens = query.split(/\s+/).filter(Boolean);
+        const pool = searchScope === "current" ? currentPageEntries : mergedEntries;
+
+        searchResults.textContent = "";
+        if (tokens.length === 0) {
+          updateSearchStatus(0, pool.length, false);
+          const empty = document.createElement("div");
+          empty.className = "search-empty";
+          empty.textContent = "Type keywords like \"NVIDIA\", \"NYC\", \"Palo Alto\", \"tariff\", or a date like \"" + briefDate + "\".";
+          searchResults.appendChild(empty);
+          return;
+        }
+
+        const scored = [];
+        pool.forEach((entry) => {
+          const headlineLower = (entry.headline || "").toLowerCase();
+          const factsText = Array.isArray(entry.key_facts) ? entry.key_facts.join(" ") : "";
+          const sourcesText = Array.isArray(entry.sources) ? entry.sources.join(" ") : "";
+          const fullText = [
+            headlineLower,
+            entry.domain_name || "",
+            entry.short_label || "",
+            factsText,
+            entry.implication || "",
+            sourcesText,
+            entry.brief_date || "",
+          ].join(" ").toLowerCase();
+
+          if (!tokens.every((tok) => fullText.includes(tok))) return;
+
+          let score = 0;
+          tokens.forEach((tok) => {
+            if (headlineLower.includes(tok)) score += 10;
+            if ((entry.short_label || "").toLowerCase().includes(tok)) score += 4;
+            if ((entry.sources || []).some((s) => s.toLowerCase().includes(tok))) score += 3;
+            score += 1;
+          });
+          if (entry.brief_date === briefDate) score += 0.5;
+          scored.push({ entry, score });
+        });
+
+        scored.sort((a, b) => {
+          if (b.score !== a.score) return b.score - a.score;
+          return (b.entry.brief_date || "").localeCompare(a.entry.brief_date || "");
+        });
+
+        updateSearchStatus(scored.length, pool.length, true);
+
+        if (scored.length === 0) {
+          const empty = document.createElement("div");
+          empty.className = "search-empty";
+          empty.textContent = "No matching stories found for \"" + searchInput.value.trim() + "\".";
+          searchResults.appendChild(empty);
+          return;
+        }
+
+        scored.slice(0, 40).forEach(({ entry }) => {
+          const isCurrent = entry.brief_date === briefDate;
+          const item = document.createElement(isCurrent ? "button" : "a");
+          item.className = "search-result-item";
+          if (isCurrent) {
+            item.type = "button";
+            item.addEventListener("click", () => {
+              closeSearchModal();
+              jumpToCurrentStory(entry.cluster_id);
+            });
+          } else {
+            item.href = briefsPrefix + entry.brief_date + ".html#story-" + entry.cluster_id;
+          }
+
+          const meta = document.createElement("div");
+          meta.className = "search-result-meta";
+          const dateSpan = document.createElement("span");
+          dateSpan.className = "search-result-date";
+          dateSpan.textContent = entry.brief_date + (isCurrent ? " (This brief)" : "");
+          meta.appendChild(dateSpan);
+
+          if (entry.short_label || entry.domain_name) {
+            meta.appendChild(document.createTextNode("·"));
+            const domSpan = document.createElement("span");
+            domSpan.textContent = entry.short_label || entry.domain_name;
+            meta.appendChild(domSpan);
+          }
+
+          if (entry.impact) {
+            const pill = document.createElement("span");
+            const impactKey = entry.impact === "HIGH" ? "pill-high" : (entry.impact === "MEDIUM" ? "pill-medium" : "pill-monitor");
+            pill.className = "pill " + impactKey;
+            pill.textContent = entry.impact === "HIGH" ? "High" : entry.impact;
+            meta.appendChild(pill);
+          }
+
+          const headline = document.createElement("div");
+          headline.className = "search-result-headline";
+          appendHighlightedText(headline, entry.headline || "", tokens);
+
+          const snippet = document.createElement("div");
+          snippet.className = "search-result-snippet";
+          appendHighlightedText(snippet, buildSnippet(entry, tokens), tokens);
+
+          item.appendChild(meta);
+          item.appendChild(headline);
+          if (snippet.textContent) item.appendChild(snippet);
+          searchResults.appendChild(item);
+        });
+      }
+
+      function ensureArchiveIndexLoaded() {
+        if (archiveFetchState !== "idle") return;
+        archiveFetchState = "loading";
+        renderSearchResults();
+        fetch(searchIndexHref)
+          .then((res) => {
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            return res.json();
+          })
+          .then((rows) => {
+            if (!Array.isArray(rows)) throw new Error("Invalid search index");
+            const byKey = new Map();
+            currentPageEntries.forEach((e) => byKey.set(savedKey(e.brief_date, e.cluster_id), e));
+            rows.forEach((e) => {
+              if (!e || !e.brief_date || !e.cluster_id) return;
+              const k = savedKey(e.brief_date, e.cluster_id);
+              if (!byKey.has(k)) byKey.set(k, e);
+            });
+            mergedEntries = Array.from(byKey.values()).sort((a, b) =>
+              (b.brief_date || "").localeCompare(a.brief_date || "")
+            );
+            archiveFetchState = "loaded";
+            renderSearchResults();
+          })
+          .catch(() => {
+            archiveFetchState = "error";
+            renderSearchResults();
+          });
+      }
+
+      function openSearchModal() {
+        if (!searchModal) return;
+        searchModal.hidden = false;
+        searchModal.classList.add("is-open");
+        ensureArchiveIndexLoaded();
+        renderSearchResults();
+        if (searchInput) {
+          window.setTimeout(() => searchInput.focus(), 10);
+        }
+      }
+
+      function closeSearchModal() {
+        if (!searchModal) return;
+        searchModal.classList.remove("is-open");
+        searchModal.hidden = true;
+      }
+
+      if (searchOpenBtn) searchOpenBtn.addEventListener("click", openSearchModal);
+      if (searchCloseBtn) searchCloseBtn.addEventListener("click", closeSearchModal);
+      if (searchModal) {
+        searchModal.addEventListener("click", (evt) => {
+          if (evt.target === searchModal) closeSearchModal();
+        });
+      }
+      if (searchInput) searchInput.addEventListener("input", renderSearchResults);
+      if (searchScopeAll) {
+        searchScopeAll.addEventListener("click", () => {
+          searchScope = "all";
+          searchScopeAll.setAttribute("aria-pressed", "true");
+          if (searchScopeCurrent) searchScopeCurrent.setAttribute("aria-pressed", "false");
+          renderSearchResults();
+        });
+      }
+      if (searchScopeCurrent) {
+        searchScopeCurrent.addEventListener("click", () => {
+          searchScope = "current";
+          searchScopeCurrent.setAttribute("aria-pressed", "true");
+          if (searchScopeAll) searchScopeAll.setAttribute("aria-pressed", "false");
+          renderSearchResults();
+        });
+      }
+
+      document.addEventListener("keydown", (evt) => {
+        const tag = evt.target && evt.target.tagName ? evt.target.tagName.toLowerCase() : "";
+        const inField = tag === "input" || tag === "textarea" || tag === "select" || (evt.target && evt.target.isContentEditable);
+        if (evt.key === "Escape" && searchModal && !searchModal.hidden) {
+          evt.preventDefault();
+          closeSearchModal();
+          return;
+        }
+        if ((evt.key === "k" || evt.key === "K") && (evt.metaKey || evt.ctrlKey)) {
+          evt.preventDefault();
+          openSearchModal();
+          return;
+        }
+        if (evt.key === "/" && !inField && !evt.metaKey && !evt.ctrlKey && !evt.altKey) {
+          evt.preventDefault();
+          openSearchModal();
+        }
+      });
+
+      // Highlight deep-linked story when arriving via #story-<cluster_id>
+      if (window.location.hash && window.location.hash.startsWith("#story-")) {
+        const hashTarget = document.getElementById(window.location.hash.slice(1));
+        if (hashTarget && hashTarget.classList.contains("story")) {
+          window.setTimeout(() => {
+            hashTarget.scrollIntoView({ behavior: "auto", block: "start" });
+            highlightStoryCard(hashTarget);
+          }, 80);
+        }
+      }
 
       updateActiveNav();
     })();

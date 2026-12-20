@@ -61,6 +61,36 @@ def test_site_generator_builds_responsive_pages_and_persists_multi_day_archive(t
     manifest = json.loads(res2.archive_manifest.read_text(encoding="utf-8"))
     assert [m["brief_date"] for m in manifest] == ["2026-12-13", "2026-12-12"]
 
+    assert res2.search_index.exists()
+    search_entries = json.loads(res2.search_index.read_text(encoding="utf-8"))
+    assert {"2026-12-13", "2026-12-12"} <= {e["brief_date"] for e in search_entries}
+    sample = search_entries[0]
+    for key in (
+        "brief_date",
+        "cluster_id",
+        "domain_id",
+        "domain_name",
+        "short_label",
+        "impact",
+        "headline",
+        "key_facts",
+        "implication",
+        "sources",
+    ):
+        assert key in sample
+
+    assert 'data-search-index="data/search_index.json"' in index_html
+    assert 'data-briefs-prefix="briefs/"' in index_html
+    assert 'id="filterUnread"' in index_html
+    assert 'id="filterSaved"' in index_html
+    assert "data-toggle-save=" in index_html
+    assert 'id="story-' in index_html
+    assert 'id="searchOpenBtn"' in index_html
+    assert 'id="searchModal"' in index_html
+
+    assert 'data-search-index="../data/search_index.json"' in day1_html
+    assert 'data-briefs-prefix=""' in day1_html
+
 
 def test_email_renderer_includes_read_online_button_and_pdf_backup() -> None:
     brief = _demo_brief("2026-12-13")
@@ -74,6 +104,19 @@ def test_email_renderer_includes_read_online_button_and_pdf_backup() -> None:
     assert url in html
     assert "Executive_Daily_Brief_2026-12-13.pdf" in html
     assert f"Read Today's Brief Online: {url}" in plain
+    assert "Section Bottom Lines" in html
+    assert "SECTION BOTTOM LINES:" in plain
+    for section in brief.domain_sections:
+        assert section.bottom_line in plain
+        assert f"{url}#domain-{section.domain_id}" in html
+        assert f"{url}#domain-{section.domain_id}" in plain
+
+    html_no_web = renderer.render_email_html(brief, "Executive_Daily_Brief_2026-12-13.pdf", web_url=None)
+    plain_no_web = renderer.render_email_plain(brief, "Executive_Daily_Brief_2026-12-13.pdf", web_url=None)
+    assert "Section Bottom Lines" in html_no_web
+    assert "#domain-" not in html_no_web
+    assert "SECTION BOTTOM LINES:" in plain_no_web
+    assert "#domain-" not in plain_no_web
 
 
 def test_web_template_nests_persistent_mobile_categories_in_sticky_topbar() -> None:
@@ -194,6 +237,19 @@ def test_site_generator_ignores_podcast_cache_json(tmp_path: Path) -> None:
     result = SiteGenerator().build_site(brief, site_dir=site_dir)
     assert result.total_archived_days == 1
     assert result.index_html.exists()
+
+
+def test_site_generator_ignores_search_index_json(tmp_path: Path) -> None:
+    site_dir = tmp_path / "site"
+    data_dir = site_dir / "data"
+    data_dir.mkdir(parents=True)
+    (data_dir / "search_index.json").write_text('[{"brief_date":"2026-12-01","headline":"Old"}]', encoding="utf-8")
+
+    brief = _demo_brief("2026-12-20")
+    result = SiteGenerator().build_site(brief, site_dir=site_dir)
+    assert result.total_archived_days == 1
+    rebuilt = json.loads(result.search_index.read_text(encoding="utf-8"))
+    assert rebuilt and all(entry["brief_date"] == "2026-12-20" for entry in rebuilt)
 
 
 

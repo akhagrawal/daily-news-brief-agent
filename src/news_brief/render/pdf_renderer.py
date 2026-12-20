@@ -70,6 +70,16 @@ class BriefRenderer:
             lines.append(f"  {idx}. {conn.title} [{conn.time_horizon}]")
             lines.append(f"     Takeaway: {conn.strategist_takeaway}")
 
+        if brief.domain_sections:
+            lines.extend(["", "SECTION BOTTOM LINES:"])
+            for section in brief.domain_sections:
+                story_count = len(section.stories)
+                unit = "story" if story_count == 1 else "stories"
+                lines.append(f"  * {section.domain_name} ({story_count} {unit})")
+                lines.append(f"    {section.bottom_line}")
+                if web_url:
+                    lines.append(f"    Jump: {web_url}#domain-{section.domain_id}")
+
         lines.extend(
             [
                 "",

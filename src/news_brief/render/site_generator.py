@@ -33,6 +33,7 @@ class SiteBuildResult:
     index_html: Path
     archive_html: Path
     archive_manifest: Path
+    search_index: Path
     total_archived_days: int
 
 
@@ -74,6 +75,8 @@ class SiteGenerator:
         archive_entries: list[ArchiveEntry],
         home_href: str = "index.html",
         pdf_href: str | None = None,
+        search_index_href: str = "data/search_index.json",
+        briefs_prefix: str = "briefs/",
     ) -> str:
         """Render a single self-contained responsive HTML page for a DailyBrief."""
         template = self._env.get_template("web_brief.html")
@@ -82,6 +85,8 @@ class SiteGenerator:
             archive_entries=archive_entries,
             home_href=home_href,
             pdf_href=pdf_href,
+            search_index_href=search_index_href,
+            briefs_prefix=briefs_prefix,
             read_minutes=estimate_read_minutes(brief),
         )
 
@@ -116,7 +121,7 @@ class SiteGenerator:
         # Discover all archived briefs stored in site/data/YYYY-MM-DD.json (newest first)
         archived_briefs: list[DailyBrief] = []
         for json_file in sorted(data_dir.glob("*.json"), reverse=True):
-            if json_file.name in ("archive.json", "podcast_cache.json"):
+            if json_file.name in ("archive.json", "podcast_cache.json", "search_index.json"):
                 continue
             try:
                 archived_briefs.append(
@@ -162,6 +167,8 @@ class SiteGenerator:
                 archive_entries=sub_entries,
                 home_href="../index.html",
                 pdf_href=f"Executive_Daily_Brief_{d}.pdf" if has_pdf else None,
+                search_index_href="../data/search_index.json",
+                briefs_prefix="",
             )
             (briefs_dir / f"{d}.html").write_text(page_html, encoding="utf-8")
 
@@ -174,6 +181,8 @@ class SiteGenerator:
             archive_entries=root_entries,
             home_href="index.html",
             pdf_href=f"briefs/Executive_Daily_Brief_{latest_date}.pdf" if latest_has_pdf else None,
+            search_index_href="data/search_index.json",
+            briefs_prefix="briefs/",
         )
         index_path = root / "index.html"
         index_path.write_text(index_html_content, encoding="utf-8")
@@ -192,10 +201,36 @@ class SiteGenerator:
         ]
         manifest_path.write_text(json.dumps(manifest_payload, indent=2), encoding="utf-8")
 
+        # Write compact cross-day search index across all archived stories (newest first)
+        search_index_path = data_dir / "search_index.json"
+        search_payload = [
+            {
+                "brief_date": b.metadata.brief_date,
+                "cluster_id": story.cluster_id,
+                "domain_id": section.domain_id,
+                "domain_name": section.domain_name,
+                "short_label": section.short_label,
+                "section_type": section.section_type,
+                "impact": story.impact,
+                "headline": story.neutral_headline,
+                "key_facts": story.key_facts,
+                "implication": story.strategic_implication,
+                "sources": [src.name for src in story.sources],
+            }
+            for b in ordered_briefs
+            for section in b.domain_sections
+            for story in section.stories
+        ]
+        search_index_path.write_text(
+            json.dumps(search_payload, separators=(",", ":"), ensure_ascii=False),
+            encoding="utf-8",
+        )
+
         return SiteBuildResult(
             site_dir=root,
             index_html=index_path,
             archive_html=briefs_dir / f"{brief_date}.html",
             archive_manifest=manifest_path,
+            search_index=search_index_path,
             total_archived_days=len(ordered_briefs),
         )

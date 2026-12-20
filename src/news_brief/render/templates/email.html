@@ -69,11 +69,53 @@
             </td>
           </tr>
 
+          <!-- Section Bottom Lines & Quick Jump -->
+          {% if brief.domain_sections %}
+          <tr>
+            <td style="padding:0 26px 22px 26px;">
+              <div style="font-size:11px;font-weight:bold;text-transform:uppercase;letter-spacing:1.1px;color:#0f1e36;border-top:1px solid #e7e2d8;padding-top:16px;margin-bottom:8px;">
+                Section Bottom Lines{% if web_url %} &amp; Quick Jump{% endif %}
+              </div>
+              <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+                {% for section in brief.domain_sections %}
+                {% set story_count = section.stories | length %}
+                <tr>
+                  <td style="padding:9px 0;{% if not loop.last %}border-bottom:1px solid #ede9e0;{% endif %}vertical-align:top;">
+                    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+                      <tr>
+                        <td style="font-size:13.5px;font-weight:bold;color:#0f1e36;padding-bottom:3px;vertical-align:baseline;">
+                          {% if web_url %}
+                          <a href="{{ web_url }}#domain-{{ section.domain_id }}" style="color:#0f1e36;text-decoration:none;">{{ section.domain_name }}</a>
+                          {% else %}
+                          {{ section.domain_name }}
+                          {% endif %}
+                          <span style="display:inline-block;font-size:11px;font-weight:normal;color:#64748b;margin-left:5px;">
+                            {{ story_count }} {{ "story" if story_count == 1 else "stories" }}
+                          </span>
+                        </td>
+                        {% if web_url %}
+                        <td align="right" style="font-size:12px;font-weight:bold;white-space:nowrap;padding-left:10px;padding-bottom:3px;vertical-align:baseline;">
+                          <a href="{{ web_url }}#domain-{{ section.domain_id }}" style="color:#1b4d89;text-decoration:none;">Jump →</a>
+                        </td>
+                        {% endif %}
+                      </tr>
+                    </table>
+                    <div style="font-size:13px;line-height:1.48;color:#334155;">
+                      {{ section.bottom_line }}
+                    </div>
+                  </td>
+                </tr>
+                {% endfor %}
+              </table>
+            </td>
+          </tr>
+          {% endif %}
+
           <!-- Footer -->
           <tr>
             <td style="background-color:#faf8f4;border-top:1px solid #e7e2d8;padding:15px 26px;font-size:12px;line-height:1.55;color:#555d6e;">
               {% if web_url %}
-                Read the full distraction-free web edition (with Quick Skim, High Impact filter, themes, and past archive) at
+                Read the full distraction-free web edition (with cross-day search, Quick Skim, High Impact / Unread / Saved filters, bookmarks, themes, and past archive) at
                 <a href="{{ web_url }}" style="color:#1b4d89;font-weight:bold;text-decoration:none;">{{ web_url }}</a>.<br />
               {% endif %}
               A formatted PDF copy (<strong>{{ pdf_filename }}</strong>) is also attached as backup.

@@ -152,6 +152,7 @@ def test_web_template_nests_persistent_mobile_categories_in_sticky_topbar() -> N
     assert "First-Party Post" in html
     assert "Podcast Episode Digests" in html
     assert "Podcast Digest" in html
+    assert "Key Takeaways &amp; Concrete Points" in html
     assert "overflow-y: auto" in html
 
 

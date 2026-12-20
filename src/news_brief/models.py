@@ -38,26 +38,28 @@ class PodcastStoryDraft(BaseModel):
     )
     key_facts: list[str] = Field(
         min_length=2,
-        max_length=5,
+        max_length=8,
         description=(
-            "3-4 concise, verifiable headline-level factual bullets with concrete metrics, "
-            "dates, and explicit named host/guest attribution."
+            "5-8 concrete, specific takeaway bullets (or 3-4 for brief 5-minute news bulletins) "
+            "capturing actual arguments, trade-offs, conclusions, specific items/examples shared, "
+            "numbers, dates, and explicit named host/guest attributions. Never write vague "
+            "meta-summaries describing only what topics were discussed."
         ),
     )
     detailed_analysis: list[str] = Field(
         min_length=3,
-        max_length=4,
+        max_length=6,
         description=(
-            "3 to 4 substantive, fact-dense paragraphs (each ~3-4 crisp sentences) covering "
-            "every major news topic, segment, argument, data point, and debate across the full "
-            "episode from start to finish, skipping sponsor/ad reads and strictly attributing "
-            "opinions to named hosts and guests."
+            "4 to 6 substantive, fact-dense paragraphs for full-length episodes (3 for brief "
+            "news bulletins), each ~3-5 crisp sentences, unpacking every major segment's actual "
+            "arguments, counter-arguments, trade-offs, and concrete examples from start to finish. "
+            "Skip sponsor/ad reads and strictly attribute opinions to named hosts and guests."
         ),
     )
     strategic_implication: str = Field(
         description=(
-            "One sharp, outcome-oriented sentence capturing the overarching macro, market, "
-            "policy, or enterprise technology takeaway from the episode."
+            "One sharp sentence capturing the episode's actual bottom-line takeaway. "
+            "Do not force corporate or enterprise jargon onto non-tech, policy, or culture episodes."
         )
     )
     impact: Literal["HIGH", "MEDIUM", "MONITOR"] = Field(
@@ -193,7 +195,7 @@ class ExtractedFactStory(BaseModel):
     )
     key_facts: list[str] = Field(
         min_length=2,
-        max_length=5,
+        max_length=8,
         description=(
             "2-5 concise, verifiable headline-level factual bullets for fast executive skimming. "
             "Include concrete numbers, entities, dates, and explicit attribution for claims."
@@ -201,7 +203,7 @@ class ExtractedFactStory(BaseModel):
     )
     detailed_analysis: list[str] = Field(
         min_length=3,
-        max_length=4,
+        max_length=6,
         description=(
             "3 to 4 substantive, fact-dense paragraphs (each ~3-4 crisp sentences) providing "
             "comprehensive coverage of the topic in neutral, filler-free business language: "

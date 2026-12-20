@@ -19,12 +19,12 @@ brief:
   run_llm_eval: false
 
 llm:
-  # Primary analysis uses gemini-4-hydrogen (Free Tier); podcasts use gemini-3.5-flash-lite
-  # for fast structured audio/transcript extraction (4-25s vs 90s+ 504 timeouts on long MP3s)
-  # without consuming gemini-4-hydrogen's 20 req/day quota. Both fall back cleanly on 503/429.
+  # Primary analysis uses gemini-4-hydrogen (Free Tier); podcasts use gemini-4-helium
+  # for fast, high-accuracy long-audio/transcript takeaway extraction (~7s on 100m transcripts)
+  # without consuming gemini-4-hydrogen's quota. Both fall back cleanly on 503/429.
   fact_extraction_model: "gemini-4-hydrogen"
   synthesis_model: "gemini-4-hydrogen"
-  podcast_model: "gemini-3.5-flash-lite"
+  podcast_model: "gemini-4-helium"
   fallback_models:
     - "gemini-3.8-flash"
     - "gemini-3.5-flash-lite"

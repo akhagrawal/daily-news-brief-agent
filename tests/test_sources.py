@@ -788,7 +788,7 @@ def test_load_brief_config_sets_podcast_and_fallback_models() -> None:
     config = load_brief_config()
     assert config.llm.fact_extraction_model == "gemini-4-hydrogen"
     assert config.llm.synthesis_model == "gemini-4-hydrogen"
-    assert config.llm.podcast_model == "gemini-3.5-flash-lite"
+    assert config.llm.podcast_model == "gemini-4-helium"
     assert config.llm.fallback_models == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
 
 
@@ -1093,6 +1093,134 @@ def test_podcast_source_caches_episodes_by_guid_and_skips_reupload(tmp_path: obj
     assert len(third) == 1
     assert third[0].pre_extracted_story == draft
     assert (mp3_downloads, uploads, gen_calls) == (2, 2, 2)
+
+
+def test_podcast_prompt_v2_cache_versioning_helium_thinking_cap_and_expanded_schema(
+    tmp_path: object,
+) -> None:
+    import json
+    from datetime import datetime, timedelta, timezone
+    from email.utils import format_datetime
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from google.genai import types
+
+    from news_brief.agent.analyzer import _thinking_config_for_model
+    from news_brief.models import ExtractedFactStory, PodcastStoryDraft
+    from news_brief.sources.podcast import PodcastRSSSource, _PODCAST_PROMPT_VERSION
+
+    # 1. Both gemini-4-helium and gemini-helium get ThinkingLevel.LOW
+    for model_id in ("gemini-4-helium", "gemini-helium"):
+        cfg = _thinking_config_for_model(model_id, "LOW")
+        assert cfg is not None and cfg.thinking_level == types.ThinkingLevel.LOW
+
+    # 2. Expanded 8-bullet / 6-paragraph PodcastStoryDraft converts cleanly into ExtractedFactStory
+    expanded_draft = PodcastStoryDraft(
+        neutral_headline="Breaking Points Deep Dive Across Eight Key Takeaways",
+        key_facts=[f"Concrete takeaway {i}." for i in range(1, 9)],
+        detailed_analysis=[f"Substantive paragraph {i}." for i in range(1, 7)],
+        strategic_implication="Clear episode bottom line without forced jargon.",
+        impact="HIGH",
+    )
+    extracted = ExtractedFactStory(
+        cluster_id="pod_1",
+        domain_id="news_podcasts",
+        neutral_headline=expanded_draft.neutral_headline,
+        key_facts=expanded_draft.key_facts,
+        detailed_analysis=expanded_draft.detailed_analysis,
+        strategic_implication=expanded_draft.strategic_implication,
+        impact=expanded_draft.impact,
+    )
+    assert len(extracted.key_facts) == 8
+    assert len(extracted.detailed_analysis) == 6
+
+    # 3. Legacy unversioned / v1 cache entry is invalidated, regenerated with v2 & >60k transcript
+    now = datetime.now(timezone.utc)
+    pub = format_datetime(now - timedelta(hours=1))
+    cache_file = Path(str(tmp_path)) / "podcast_cache.json"
+    stale_cache = {
+        "Breaking Points::ep-guid-v1": {
+            "cached_at": now.isoformat(),
+            "prompt_version": 1,
+            "mode_label": "RSS Transcript + Gemini Structured Brief",
+            "model": "gemini-3.5-flash-lite",
+            "story": {
+                "neutral_headline": "Stale v1 meta-summary",
+                "key_facts": ["Fact 1.", "Fact 2."],
+                "detailed_analysis": ["P1.", "P2.", "P3."],
+                "strategic_implication": "Old.",
+                "impact": "MEDIUM",
+            },
+        }
+    }
+    cache_file.write_text(json.dumps(stale_cache), encoding="utf-8")
+
+    tail_marker = "UNIQUE_TAIL_MARKER_AT_110K"
+    long_transcript = ("A" * 110_000) + f" {tail_marker} " + ("B" * 2_000)
+    rss_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<rss version="2.0" xmlns:podcast="https://podcastindex.org/namespace/1.0">'
+        "<channel><title>Breaking Points</title>"
+        "<item><title>Full Episode</title>"
+        "<link>https://example.com/bp</link>"
+        "<guid>ep-guid-v1</guid>"
+        f"<pubDate>{pub}</pubDate>"
+        "<description>Krystal Ball and Ryan Grim discuss trade policy.</description>"
+        '<podcast:transcript url="https://cdn.example.com/bp.txt" type="text/plain" />'
+        "</item></channel></rss>"
+    ).encode("utf-8")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url).endswith("bp.xml"):
+            return httpx.Response(200, content=rss_xml)
+        if str(request.url).endswith("bp.txt"):
+            return httpx.Response(200, text=long_transcript)
+        raise AssertionError(f"Unexpected HTTP request: {request.url}")
+
+    seen_prompts: list[str] = []
+    seen_models: list[str] = []
+    seen_thinking: list[object] = []
+
+    class _FakeModels:
+        def generate_content(self, *, model: str, contents: object, config: object) -> SimpleNamespace:
+            seen_models.append(model)
+            seen_prompts.append(str(contents))
+            seen_thinking.append(getattr(config, "thinking_config", None))
+            return SimpleNamespace(parsed=expanded_draft, text=expanded_draft.model_dump_json())
+
+    domain = DomainConfig(
+        id="news_podcasts",
+        name="News Podcasts",
+        short_label="Podcasts",
+        section_type="podcast",
+        max_stories=4,
+        rss_feeds=[RSSFeedConfig(name="Breaking Points", url="https://feeds.example.com/bp.xml")],
+    )
+    source = PodcastRSSSource(
+        gemini_api_key="test-key",
+        model="gemini-4-helium",
+        cache_path=cache_file,
+        retry_wait_seconds=0.0,
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        genai_client=SimpleNamespace(models=_FakeModels()),
+    )
+
+    first = source.fetch_domain(domain, lookback_hours=72, max_articles=4)
+    assert len(first) == 1
+    assert first[0].pre_extracted_story == expanded_draft
+    assert seen_models == ["gemini-4-helium"]
+    assert seen_thinking[0] is not None and seen_thinking[0].thinking_level == types.ThinkingLevel.LOW  # type: ignore[union-attr]
+    assert tail_marker in seen_prompts[0]
+    saved = json.loads(cache_file.read_text(encoding="utf-8"))
+    assert saved["Breaking Points::ep-guid-v1"]["prompt_version"] == _PODCAST_PROMPT_VERSION
+
+    # Subsequent run hits the v2 cache with 0 extra Gemini calls
+    second = source.fetch_domain(domain, lookback_hours=72, max_articles=4)
+    assert len(second) == 1
+    assert "(Cached)" in second[0].content
+    assert len(seen_models) == 1
+
 
 
 

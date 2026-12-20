@@ -61,7 +61,7 @@ def _thinking_config_for_model(model: str, level: str = "LOW") -> types.Thinking
     lower = model.lower()
     if "flash-lite" in lower:
         return None
-    if lower.startswith(("gemini-3.", "gemini-4-")):
+    if lower.startswith(("gemini-3.", "gemini-4-", "gemini-helium")):
         enum_val = getattr(types.ThinkingLevel, level.upper(), None)
         if enum_val is not None:
             return types.ThinkingConfig(thinking_level=enum_val)

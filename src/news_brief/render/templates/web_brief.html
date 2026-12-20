@@ -1579,7 +1579,9 @@
             <h4 class="story-title">{{ story.neutral_headline }}</h4>
 
             <div class="facts-band">
-              <p class="facts-label">Key Verified Facts</p>
+              <p class="facts-label">
+                {% if section.section_type == "podcast" %}Key Takeaways &amp; Concrete Points{% else %}Key Verified Facts{% endif %}
+              </p>
               <ul class="facts-list">
                 {% for fact in story.key_facts %}
                 <li>{{ fact }}</li>
@@ -1596,7 +1598,7 @@
             {% endif %}
 
             <div class="story-implication">
-              <span class="takeaway-label">Strategic Implication</span>{{ story.strategic_implication }}
+              <span class="takeaway-label">{% if section.section_type == "podcast" %}Bottom Line{% else %}Strategic Implication{% endif %}</span>{{ story.strategic_implication }}
             </div>
 
             <p class="story-sources">

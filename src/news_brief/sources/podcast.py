@@ -33,6 +33,7 @@ _TIMESTAMP_LINE_RE = re.compile(
     r"^\s*(?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3}\s*-->\s*(?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3}.*$"
 )
 _TRAILER_TITLE_RE = re.compile(r"\btrailer\b", re.IGNORECASE)
+_PODCAST_PROMPT_VERSION = 2
 
 
 def _strip_html(text: str) -> str:
@@ -333,7 +334,7 @@ class PodcastRSSSource:
         self,
         *,
         gemini_api_key: str | None = None,
-        model: str = "gemini-3.5-flash-lite",
+        model: str = "gemini-4-helium",
         fallback_models: Sequence[str] = (),
         timeout_seconds: float = 15.0,
         max_feed_bytes: int = 500_000,
@@ -494,6 +495,9 @@ class PodcastRSSSource:
             if not isinstance(entry, dict) or not isinstance(entry.get("story"), dict):
                 pruned = True
                 continue
+            if entry.get("prompt_version") != _PODCAST_PROMPT_VERSION:
+                pruned = True
+                continue
             cached_dt = _parse_pub_date(str(entry.get("cached_at") or ""))
             if cached_dt is not None and cached_dt < cutoff:
                 pruned = True
@@ -515,26 +519,39 @@ class PodcastRSSSource:
 
     def _structured_story_prompt(self, *, show_name: str, episode_title: str, show_notes: str) -> str:
         return (
-            "You are a senior intelligence analyst preparing a neutral, in-depth structured brief "
+            "You are a senior intelligence analyst preparing a neutral, substance-first brief "
             "directly from the podcast episode below.\n"
             f"Show: {show_name}\n"
             f"Episode Title: {episode_title}\n"
             f"Show Notes: {show_notes}\n\n"
             "Instructions:\n"
-            "1. Cover EVERY major news topic, segment, argument, data point, date, and prediction "
-            "discussed across the full episode from start to finish.\n"
+            "1. Extract the ACTUAL SUBSTANCE, ARGUMENTS, TRADE-OFFS, EXAMPLES, LIST ITEMS, "
+            "AND CONCLUSIONS from every major segment across the full episode from start to finish. "
+            "NEVER write high-level 'meta-summaries' that merely describe what was discussed.\n"
+            "   - BAD (meta-summary): 'Ryan Grim and Krystal Ball debated the complex trade-offs "
+            "between cheap foreign imports and domestic manufacturing.'\n"
+            "   - GOOD (substance): 'Ryan Grim argued that banning Chinese EVs locks U.S. consumers "
+            "out of ~$10k-$25k vehicles while average new U.S. cars cost ~$51k, whereas Krystal Ball "
+            "countered that unchecked subsidized imports would hollow out UAW union plants and "
+            "domestic battery supply chains unless paired with industrial investment.'\n"
+            "   - For call-in, list, advice, or interview episodes (e.g., reader rituals, tips, "
+            "predictions, rankings), enumerate the concrete items themselves rather than writing "
+            "'listeners shared various stories' or 'hosts discussed several examples.'\n"
             "2. Skip sponsor/ad reads and promotional housekeeping.\n"
             "3. Strictly attribute opinions, analyses, and disputed claims to the speaking hosts "
-            "and guests (by name when clear from audio/transcript or show notes).\n"
+            "and guests by accurate name — verify proper-noun spellings against the show notes "
+            "and context rather than copying phonetic transcription errors.\n"
             "4. Strip sensationalism, loaded adjectives (e.g., 'Bombshell', 'Rips', 'Slammed', "
             "'Flames', 'Shocking', 'Catastrophic'), and clickbait framing from headlines and prose.\n"
             "5. Output strictly validated JSON matching the required schema:\n"
             "   - `neutral_headline`: Objective headline under 16 words naming the show cleanly.\n"
-            "   - `key_facts`: 3-4 crisp, verifiable bullets with concrete numbers, dates, and attributions.\n"
-            "   - `detailed_analysis`: 3-4 substantive, fact-dense paragraphs (3-4 sentences each) "
-            "with zero filler.\n"
-            "   - `strategic_implication`: One sharp sentence capturing the overarching macro, market, "
-            "policy, or enterprise technology takeaway.\n"
+            "   - `key_facts`: 5-8 concrete, specific takeaway bullets (3-4 for brief 5-minute "
+            "news bulletins) with actual numbers, trade-offs, examples, conclusions, and named attributions.\n"
+            "   - `detailed_analysis`: 4-6 substantive, fact-dense paragraphs for full-length episodes "
+            "(3 for brief news bulletins), 3-5 sentences each, unpacking each segment's actual arguments, "
+            "counter-arguments, and concrete examples with zero filler.\n"
+            "   - `strategic_implication`: One sharp sentence capturing the episode's actual bottom-line "
+            "takeaway (do not force corporate or enterprise jargon onto non-tech, policy, or culture episodes).\n"
             "   - `impact`: 'HIGH', 'MEDIUM', or 'MONITOR'."
         )
 
@@ -553,7 +570,9 @@ class PodcastRSSSource:
                 "response_schema": PodcastStoryDraft,
             }
             lower_candidate = candidate.lower()
-            if "flash-lite" not in lower_candidate and lower_candidate.startswith(("gemini-3.", "gemini-4-")):
+            if "flash-lite" not in lower_candidate and lower_candidate.startswith(
+                ("gemini-3.", "gemini-4-", "gemini-helium")
+            ):
                 config_kwargs["thinking_config"] = types.ThinkingConfig(
                     thinking_level=types.ThinkingLevel.LOW
                 )
@@ -638,7 +657,7 @@ class PodcastRSSSource:
         prompt = self._structured_story_prompt(
             show_name=show_name, episode_title=episode_title, show_notes=show_notes
         )
-        full_prompt = f"{prompt}\n\nFULL EPISODE TRANSCRIPT:\n{transcript_text[:60_000]}"
+        full_prompt = f"{prompt}\n\nFULL EPISODE TRANSCRIPT:\n{transcript_text[:180_000]}"
         try:
             return self._generate_story_with_retry(gclient, full_prompt)
         except Exception as exc:
@@ -801,6 +820,7 @@ class PodcastRSSSource:
                                 mode_label = "RSS Transcript + Gemini Structured Brief"
                                 cache[cache_key] = {
                                     "cached_at": datetime.now(timezone.utc).isoformat(),
+                                    "prompt_version": _PODCAST_PROMPT_VERSION,
                                     "mode_label": mode_label,
                                     "model": self._last_used_model,
                                     "story": draft.model_dump(),
@@ -828,6 +848,7 @@ class PodcastRSSSource:
                         mode_label = "MP3 Audio (Gemini Structured Brief)"
                         cache[cache_key] = {
                             "cached_at": datetime.now(timezone.utc).isoformat(),
+                            "prompt_version": _PODCAST_PROMPT_VERSION,
                             "mode_label": mode_label,
                             "model": self._last_used_model,
                             "story": draft.model_dump(),

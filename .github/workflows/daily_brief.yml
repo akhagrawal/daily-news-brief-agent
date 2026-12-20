@@ -2,8 +2,8 @@ name: Daily Strategic News Brief
 
 on:
   schedule:
-    # Runs daily at 11:00 UTC (6:00 AM EST / 7:00 AM EDT)
-    - cron: "0 11 * * *"
+    # Runs daily at 11:17 UTC (6:17 AM EST / 7:17 AM EDT), offset from the top-of-the-hour rush
+    - cron: "17 11 * * *"
   workflow_dispatch:
     inputs:
       demo:
@@ -37,7 +37,7 @@ permissions:
 jobs:
   generate-and-send-brief:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -106,7 +106,11 @@ jobs:
           if [ "${{ github.event.inputs.run_llm_eval }}" = "true" ]; then
             ARGS="$ARGS --eval-llm"
           fi
-          news-brief $ARGS
+          if ! news-brief $ARGS; then
+            echo "::warning::news-brief failed (likely transient Gemini 503 spike); waiting 240s before 1 automatic retry..."
+            sleep 240
+            news-brief $ARGS
+          fi
 
       - name: Publish web edition & archive to GitHub Pages (gh-pages branch)
         run: |

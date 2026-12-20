@@ -137,7 +137,7 @@ def enrich_clusters_with_full_text(
     *,
     max_articles_per_cluster: int = 2,
     timeout_seconds: float = 8.0,
-    max_chars: int = 5500,
+    max_chars: int = 4000,
     max_workers: int = 8,
     client: httpx.Client | None = None,
 ) -> int:

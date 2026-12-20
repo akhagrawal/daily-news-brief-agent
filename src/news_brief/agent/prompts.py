@@ -24,9 +24,7 @@ directly to the speaking person or institution (e.g., "Per SEC filings...", "CIS
        * Paragraph 3 — Stakeholder Dynamics & Second-Order Effects: How customers, competitors, regulators, or supply-chain partners are affected.
        * Paragraph 4 (when facts warrant) — Execution Risks & Strategic Outlook: Concrete milestones, open dependencies, and decision-relevant risks for a leading tech enterprise.
    Every sentence must carry factual or analytical signal — never pad with generic throat-clearing.
-5. VERIFICATION INTEGRITY: Mark verification_status as "CORROBORATED" ONLY when the cluster \
-contains 2 or more independent outlets; otherwise mark "SINGLE_SOURCE".
-6. DOMAIN CLASSIFICATION (OVERRIDE FEED DRIFT): Preserve each story's exact `cluster_id`, \
+5. DOMAIN CLASSIFICATION (OVERRIDE FEED DRIFT): Preserve each story's exact `cluster_id`, \
 but assign `domain_id` based on the story's primary subject matter — NOT merely the RSS feed's \
 ingestion `domain_id`. Route strictly by these boundaries:
    - `ai_cloud_compute`: Foundation models, AI labs & US/China AI model benchmarks, cloud/hyperscaler \
@@ -41,9 +39,9 @@ ingestion `domain_id`. Route strictly by these boundaries:
      financial/enterprise cyber alerts, and enterprise IT/DNS operational resilience.
    - `us_international_politics`: Legislation, elections, executive/judicial governance disputes, \
      alliances/summits (G20, NATO), diplomacy, and geopolitical/regional events.
-7. MATERIALITY FILTER: Select the most consequential stories per domain (up to the requested cap) \
+6. MATERIALITY FILTER: Select the most consequential stories per domain (up to the requested cap) \
 and rate each HIGH, MEDIUM, or MONITOR based on strategic relevance to a leading technology company.
-8. NO FABRICATION: Never invent statistics, quotes, dates, or entities not grounded in the input. \
+7. NO FABRICATION: Never invent statistics, quotes, dates, or entities not grounded in the input. \
 If an article snippet is short, unpack the verified mechanics, structural context, and decision implications \
 cleanly without inventing unstated figures.
 """
@@ -85,9 +83,7 @@ employers, or municipal institutions (avoiding forced AI/cloud framing unless di
 For `frontier_labs_tech_blogs`, `palo_alto_networks_news`, and `news_podcasts`, frame a sharp \
 enterprise tech, cyber, or strategic narrative takeaway (capturing key macro, market, or policy \
 narratives for podcast episodes).
-6. VERIFICATION INTEGRITY & NO FABRICATION: Mark verification_status as "CORROBORATED" ONLY when the \
-cluster contains 2 or more independent outlets; otherwise mark "SINGLE_SOURCE". Never invent facts, \
-statistics, quotes, or dates not grounded in the input.
+6. NO FABRICATION: Never invent facts, statistics, quotes, or dates not grounded in the input.
 """
 
 PASS2_SYSTEM_PROMPT = """\

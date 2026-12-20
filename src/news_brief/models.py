@@ -27,6 +27,44 @@ class SourceCitation(BaseModel):
     )
 
 
+class PodcastStoryDraft(BaseModel):
+    """Structured story extracted directly from podcast audio or transcript in Stage 1."""
+
+    neutral_headline: str = Field(
+        description=(
+            "Objective, matter-of-fact headline under 16 words naming the show cleanly. "
+            "No clickbait, loaded adjectives, or editorializing."
+        )
+    )
+    key_facts: list[str] = Field(
+        min_length=2,
+        max_length=5,
+        description=(
+            "3-4 concise, verifiable headline-level factual bullets with concrete metrics, "
+            "dates, and explicit named host/guest attribution."
+        ),
+    )
+    detailed_analysis: list[str] = Field(
+        min_length=3,
+        max_length=4,
+        description=(
+            "3 to 4 substantive, fact-dense paragraphs (each ~3-4 crisp sentences) covering "
+            "every major news topic, segment, argument, data point, and debate across the full "
+            "episode from start to finish, skipping sponsor/ad reads and strictly attributing "
+            "opinions to named hosts and guests."
+        ),
+    )
+    strategic_implication: str = Field(
+        description=(
+            "One sharp, outcome-oriented sentence capturing the overarching macro, market, "
+            "policy, or enterprise technology takeaway from the episode."
+        )
+    )
+    impact: Literal["HIGH", "MEDIUM", "MONITOR"] = Field(
+        description="Materiality to a large technology enterprise's strategy."
+    )
+
+
 class RawArticle(BaseModel):
     """Normalized article ingested from any news API or RSS feed."""
 
@@ -39,12 +77,14 @@ class RawArticle(BaseModel):
     domain_id: str
     domain_name: str
     provider: str = Field(description="Ingestion backend: newsapi, rss, podcast, guardian_api, gdelt, or demo.")
+    pre_extracted_story: PodcastStoryDraft | None = None
 
     @property
     def combined_text(self) -> str:
         """Return deduplicated title + description + content snippet for analysis."""
         parts = [self.title.strip()]
-        if self.description and self.description.strip() not in parts[0]:
+        skip_description = self.provider == "podcast" and len(self.content.strip()) > 200
+        if not skip_description and self.description and self.description.strip() not in parts[0]:
             parts.append(self.description.strip())
         if self.content and self.content.strip():
             # NewsAPI truncates content with '[+1234 chars]'; strip that noise
@@ -179,16 +219,6 @@ class ExtractedFactStory(BaseModel):
     )
     impact: Literal["HIGH", "MEDIUM", "MONITOR"] = Field(
         description="Materiality to a large technology enterprise's strategy."
-    )
-    verification_status: Literal["CORROBORATED", "SINGLE_SOURCE"] = Field(
-        description="CORROBORATED if confirmed by 2+ independent outlets, else SINGLE_SOURCE."
-    )
-    bias_stripped_note: str = Field(
-        default="",
-        description=(
-            "Optional short note if opinionated framing or unverified claims were "
-            "intentionally excluded from the source text."
-        ),
     )
 
 

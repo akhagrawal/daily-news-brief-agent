@@ -21,7 +21,7 @@ from google import genai
 from google.genai import types
 
 from news_brief.config import DomainConfig
-from news_brief.models import RawArticle
+from news_brief.models import PodcastStoryDraft, RawArticle
 
 logger = logging.getLogger(__name__)
 
@@ -310,6 +310,20 @@ def _is_trailer_item(item: dict[str, Any], min_duration_seconds: int) -> bool:
     return dur is not None and dur < min_duration_seconds
 
 
+def _episode_cache_key(show_name: str, ep: dict[str, Any], resolved_url: str) -> str:
+    """Build a stable per-episode cache key without relying on generic show links."""
+    guid = str(ep.get("guid") or "").strip()
+    if guid:
+        return f"{show_name}::{guid}"
+    enc_url = str(ep.get("enclosure_url") or "").strip()
+    if enc_url:
+        return f"{show_name}::{enc_url.split('?', 1)[0]}"
+    pub = ep.get("published_at")
+    pub_iso = pub.isoformat() if isinstance(pub, datetime) else ""
+    title = str(ep.get("title") or "").strip()
+    return f"{show_name}::{title}::{pub_iso or resolved_url}"
+
+
 class PodcastRSSSource:
     """Fetches recent podcast episodes and extracts transcripts or Gemini audio digests."""
 
@@ -319,7 +333,7 @@ class PodcastRSSSource:
         self,
         *,
         gemini_api_key: str | None = None,
-        model: str = "gemini-4-hydrogen",
+        model: str = "gemini-3.5-flash-lite",
         fallback_models: Sequence[str] = (),
         timeout_seconds: float = 15.0,
         max_feed_bytes: int = 500_000,
@@ -328,6 +342,9 @@ class PodcastRSSSource:
         min_duration_seconds: int = 120,
         poll_interval_seconds: float = 1.5,
         retry_wait_seconds: float = 8.0,
+        cache_path: Path | str | None = None,
+        cache_ttl_days: int = 7,
+        demoted_models: set[str] | None = None,
         client: httpx.Client | None = None,
         genai_client: Any | None = None,
     ) -> None:
@@ -335,8 +352,12 @@ class PodcastRSSSource:
         self.model = model
         self.fallback_models = list(fallback_models)
         self._last_used_model = model
-        self._demoted_models: set[str] = set()
+        self._demoted_models: set[str] = (
+            demoted_models if demoted_models is not None else set()
+        )
         self._consecutive_model_failures: dict[str, int] = {}
+        self._cache_path = Path(cache_path) if cache_path else None
+        self.cache_ttl_days = cache_ttl_days
         self.timeout_seconds = timeout_seconds
         self.max_feed_bytes = max_feed_bytes
         self.max_audio_bytes = max_audio_bytes
@@ -454,30 +475,83 @@ class PodcastRSSSource:
             logger.warning("Podcast audio download failed for %s: %s", url, exc)
             return False
 
-    def _digest_prompt(self, *, show_name: str, episode_title: str, show_notes: str) -> str:
+    def _load_cache(self) -> tuple[dict[str, dict[str, Any]], bool]:
+        """Load rolling episode cache and prune entries older than cache_ttl_days."""
+        if self._cache_path is None or not self._cache_path.exists():
+            return {}, False
+        try:
+            raw = json.loads(self._cache_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            logger.warning("Could not read podcast cache %s: %s", self._cache_path, exc)
+            return {}, False
+        if not isinstance(raw, dict):
+            return {}, False
+
+        cutoff = datetime.now(timezone.utc) - timedelta(days=max(1, self.cache_ttl_days))
+        cleaned: dict[str, dict[str, Any]] = {}
+        pruned = False
+        for key, entry in raw.items():
+            if not isinstance(entry, dict) or not isinstance(entry.get("story"), dict):
+                pruned = True
+                continue
+            cached_dt = _parse_pub_date(str(entry.get("cached_at") or ""))
+            if cached_dt is not None and cached_dt < cutoff:
+                pruned = True
+                continue
+            cleaned[str(key)] = entry
+        return cleaned, pruned
+
+    def _save_cache(self, cache: dict[str, dict[str, Any]]) -> None:
+        if self._cache_path is None:
+            return
+        try:
+            self._cache_path.parent.mkdir(parents=True, exist_ok=True)
+            self._cache_path.write_text(
+                json.dumps(cache, separators=(",", ":")),
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            logger.warning("Could not write podcast cache %s: %s", self._cache_path, exc)
+
+    def _structured_story_prompt(self, *, show_name: str, episode_title: str, show_notes: str) -> str:
         return (
-            f"You are preparing a detailed, neutral intelligence digest of the podcast episode below.\n"
+            "You are a senior intelligence analyst preparing a neutral, in-depth structured brief "
+            "directly from the podcast episode below.\n"
             f"Show: {show_name}\n"
             f"Episode Title: {episode_title}\n"
             f"Show Notes: {show_notes}\n\n"
             "Instructions:\n"
-            "1. Cover EVERY major news topic, segment, argument, data point, date, and prediction discussed "
-            "across the full episode from start to finish.\n"
+            "1. Cover EVERY major news topic, segment, argument, data point, date, and prediction "
+            "discussed across the full episode from start to finish.\n"
             "2. Skip sponsor/ad reads and promotional housekeeping.\n"
-            "3. Strictly attribute opinions, analyses, and disputed claims to the speaking hosts and guests "
-            "(by name when clear from audio/transcript or show notes).\n"
-            "4. Strip sensationalism or clickbait framing and write crisp, factual bulleted/paragraphed notes "
-            "totaling roughly 3,200 to 4,400 characters."
+            "3. Strictly attribute opinions, analyses, and disputed claims to the speaking hosts "
+            "and guests (by name when clear from audio/transcript or show notes).\n"
+            "4. Strip sensationalism, loaded adjectives (e.g., 'Bombshell', 'Rips', 'Slammed', "
+            "'Flames', 'Shocking', 'Catastrophic'), and clickbait framing from headlines and prose.\n"
+            "5. Output strictly validated JSON matching the required schema:\n"
+            "   - `neutral_headline`: Objective headline under 16 words naming the show cleanly.\n"
+            "   - `key_facts`: 3-4 crisp, verifiable bullets with concrete numbers, dates, and attributions.\n"
+            "   - `detailed_analysis`: 3-4 substantive, fact-dense paragraphs (3-4 sentences each) "
+            "with zero filler.\n"
+            "   - `strategic_implication`: One sharp sentence capturing the overarching macro, market, "
+            "policy, or enterprise technology takeaway.\n"
+            "   - `impact`: 'HIGH', 'MEDIUM', or 'MONITOR'."
         )
 
-    def _generate_with_retry(self, gclient: Any, contents: Any) -> str:
+    def _generate_story_with_retry(
+        self, gclient: Any, contents: Any
+    ) -> tuple[PodcastStoryDraft | None, str]:
         base = list(dict.fromkeys([self.model, *self.fallback_models]))
         candidates = [m for m in base if m not in self._demoted_models] + [
             m for m in base if m in self._demoted_models
         ]
         last_exc: Exception | None = None
         for idx, candidate in enumerate(candidates):
-            config_kwargs: dict[str, Any] = {"temperature": 0.1}
+            config_kwargs: dict[str, Any] = {
+                "temperature": 0.1,
+                "response_mime_type": "application/json",
+                "response_schema": PodcastStoryDraft,
+            }
             lower_candidate = candidate.lower()
             if "flash-lite" not in lower_candidate and lower_candidate.startswith(("gemini-3.", "gemini-4-")):
                 config_kwargs["thinking_config"] = types.ThinkingConfig(
@@ -493,7 +567,18 @@ class PodcastRSSSource:
                     )
                     self._consecutive_model_failures[candidate] = 0
                     self._last_used_model = candidate
-                    return (getattr(resp, "text", None) or "").strip()
+                    parsed = getattr(resp, "parsed", None)
+                    if parsed is not None and isinstance(parsed, PodcastStoryDraft):
+                        return parsed, ""
+                    raw_text = (getattr(resp, "text", None) or "").strip()
+                    if not raw_text:
+                        return None, ""
+                    try:
+                        return PodcastStoryDraft.model_validate_json(raw_text), ""
+                    except Exception:
+                        if raw_text.lstrip().startswith("{"):
+                            raise
+                        return None, raw_text
                 except Exception as exc:
                     last_exc = exc
                     err_str = str(exc)
@@ -537,7 +622,7 @@ class PodcastRSSSource:
                 )
         if last_exc:
             raise last_exc
-        return ""
+        return None, ""
 
     def _digest_text_with_gemini(
         self,
@@ -546,19 +631,19 @@ class PodcastRSSSource:
         show_name: str,
         episode_title: str,
         show_notes: str,
-    ) -> str:
+    ) -> tuple[PodcastStoryDraft | None, str]:
         gclient = self._get_genai_client()
         if gclient is None:
-            return ""
-        prompt = self._digest_prompt(
+            return None, ""
+        prompt = self._structured_story_prompt(
             show_name=show_name, episode_title=episode_title, show_notes=show_notes
         )
         full_prompt = f"{prompt}\n\nFULL EPISODE TRANSCRIPT:\n{transcript_text[:60_000]}"
         try:
-            return self._generate_with_retry(gclient, full_prompt)
+            return self._generate_story_with_retry(gclient, full_prompt)
         except Exception as exc:
             logger.warning("Gemini transcript digest failed for %s (%s): %s", show_name, episode_title, exc)
-            return ""
+            return None, ""
 
     def _digest_audio_with_gemini(
         self,
@@ -568,10 +653,10 @@ class PodcastRSSSource:
         show_name: str,
         episode_title: str,
         show_notes: str,
-    ) -> str:
+    ) -> tuple[PodcastStoryDraft | None, str]:
         gclient = self._get_genai_client()
         if gclient is None or not audio_url:
-            return ""
+            return None, ""
 
         mime = (audio_mime or "audio/mpeg").split(";")[0].strip().lower()
         if not mime.startswith("audio/"):
@@ -583,7 +668,7 @@ class PodcastRSSSource:
             with tempfile.TemporaryDirectory() as tmpdir:
                 tmp_path = Path(tmpdir) / f"episode{ext}"
                 if not self._download_audio_to_file(audio_url, tmp_path):
-                    return ""
+                    return None, ""
 
                 uploaded = gclient.files.upload(
                     file=str(tmp_path),
@@ -604,10 +689,10 @@ class PodcastRSSSource:
                         time.sleep(self.poll_interval_seconds)
                     uploaded = gclient.files.get(name=uploaded_name)
 
-                prompt = self._digest_prompt(
+                prompt = self._structured_story_prompt(
                     show_name=show_name, episode_title=episode_title, show_notes=show_notes
                 )
-                return self._generate_with_retry(gclient, [prompt, uploaded])
+                return self._generate_story_with_retry(gclient, [prompt, uploaded])
         except Exception as exc:
             logger.warning(
                 "Gemini audio digest failed for %s (%s): %s; falling back to show notes.",
@@ -615,7 +700,7 @@ class PodcastRSSSource:
                 episode_title,
                 exc,
             )
-            return ""
+            return None, ""
         finally:
             if uploaded_name:
                 try:
@@ -635,6 +720,7 @@ class PodcastRSSSource:
 
         cutoff = datetime.now(timezone.utc) - timedelta(hours=max(1, lookback_hours))
         collected: list[RawArticle] = []
+        cache, cache_dirty = self._load_cache()
 
         for feed_cfg in domain.rss_feeds:
             if len(collected) >= max_articles:
@@ -677,9 +763,25 @@ class PodcastRSSSource:
                 dur_str = _format_duration(ep["duration_sec"])
                 mode_label = "Show Notes"
                 body_text = ""
+                pre_extracted_story: PodcastStoryDraft | None = None
+                cache_hit = False
+                cache_key = _episode_cache_key(feed_cfg.name, ep, resolved_url)
+
+                # Tier 0: Rolling episode cache (0 Gemini calls for unchanged episodes)
+                cached_entry = cache.get(cache_key)
+                if cached_entry is not None:
+                    try:
+                        pre_extracted_story = PodcastStoryDraft.model_validate(cached_entry["story"])
+                        body_text = "\n\n".join(pre_extracted_story.detailed_analysis)
+                        base_mode = str(cached_entry.get("mode_label") or "Gemini Structured Brief")
+                        mode_label = f"{base_mode} (Cached)"
+                        cache_hit = True
+                    except Exception:
+                        cache.pop(cache_key, None)
+                        cache_dirty = True
 
                 # Tier 1: Native <podcast:transcript> tag
-                if ep["transcript_url"]:
+                if not cache_hit and ep["transcript_url"]:
                     raw_tr = self._fetch_text(ep["transcript_url"])
                     cleaned_tr = _clean_srt_or_vtt(raw_tr)
                     if len(cleaned_tr) >= 400:
@@ -687,33 +789,55 @@ class PodcastRSSSource:
                             body_text = cleaned_tr
                             mode_label = "RSS Transcript (Verbatim)"
                         else:
-                            digest = self._digest_text_with_gemini(
+                            draft, fallback_text = self._digest_text_with_gemini(
                                 cleaned_tr,
                                 show_name=feed_cfg.name,
                                 episode_title=title,
                                 show_notes=show_notes,
                             )
-                            if digest:
-                                body_text = digest
+                            if draft is not None:
+                                pre_extracted_story = draft
+                                body_text = "\n\n".join(draft.detailed_analysis)
+                                mode_label = "RSS Transcript + Gemini Structured Brief"
+                                cache[cache_key] = {
+                                    "cached_at": datetime.now(timezone.utc).isoformat(),
+                                    "mode_label": mode_label,
+                                    "model": self._last_used_model,
+                                    "story": draft.model_dump(),
+                                }
+                                cache_dirty = True
+                            elif fallback_text:
+                                body_text = fallback_text
                                 mode_label = "RSS Transcript + Gemini Digest"
                             else:
                                 body_text = _balanced_excerpt(cleaned_tr, max_chars=4800)
                                 mode_label = "RSS Transcript (Excerpt)"
 
                 # Tier 2: Official MP3 audio enclosure -> Gemini Files API
-                if not body_text and enc_url:
-                    audio_digest = self._digest_audio_with_gemini(
+                if not cache_hit and pre_extracted_story is None and not body_text and enc_url:
+                    draft, fallback_text = self._digest_audio_with_gemini(
                         enc_url,
                         ep["enclosure_type"],
                         show_name=feed_cfg.name,
                         episode_title=title,
                         show_notes=show_notes,
                     )
-                    if audio_digest:
-                        body_text = audio_digest
+                    if draft is not None:
+                        pre_extracted_story = draft
+                        body_text = "\n\n".join(draft.detailed_analysis)
+                        mode_label = "MP3 Audio (Gemini Structured Brief)"
+                        cache[cache_key] = {
+                            "cached_at": datetime.now(timezone.utc).isoformat(),
+                            "mode_label": mode_label,
+                            "model": self._last_used_model,
+                            "story": draft.model_dump(),
+                        }
+                        cache_dirty = True
+                    elif fallback_text:
+                        body_text = fallback_text
                         mode_label = "MP3 Audio (Gemini Multimodal Digest)"
 
-                # Tier 3: Show notes fallback
+                # Tier 3: Show notes fallback (never cached)
                 if not body_text:
                     body_text = show_notes
 
@@ -724,7 +848,16 @@ class PodcastRSSSource:
                     f"Transcript Mode: {mode_label}"
                 )
                 combined_content = f"{header}\n\n{body_text}".strip()[:6500]
-                if mode_label in (
+                if cache_hit:
+                    logger.info(
+                        "Podcast '%s' (%s): %s [cache hit, 0 Gemini calls]",
+                        feed_cfg.name,
+                        dur_str,
+                        mode_label,
+                    )
+                elif mode_label in (
+                    "RSS Transcript + Gemini Structured Brief",
+                    "MP3 Audio (Gemini Structured Brief)",
                     "RSS Transcript + Gemini Digest",
                     "MP3 Audio (Gemini Multimodal Digest)",
                 ):
@@ -756,10 +889,14 @@ class PodcastRSSSource:
                         domain_id=domain.id,
                         domain_name=domain.name,
                         provider="podcast",
+                        pre_extracted_story=pre_extracted_story,
                     )
                 )
 
                 if len(collected) >= max_articles:
                     break
+
+        if cache_dirty:
+            self._save_cache(cache)
 
         return collected[:max_articles]

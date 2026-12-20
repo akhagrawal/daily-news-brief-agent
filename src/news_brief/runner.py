@@ -62,6 +62,12 @@ def run_daily_brief(
     synthesis_model = env.gemini_synthesis_model or config.llm.synthesis_model
     podcast_model = config.llm.podcast_model or fact_model
     fallback_models = list(config.llm.fallback_models)
+    demoted_models: set[str] = set()
+    podcast_cache_path = (
+        (Path(site_dir) / "data" / "podcast_cache.json")
+        if (site_dir is not None and not demo)
+        else None
+    )
 
     # 1. Ingest news across all configured strategic domains
     logger.info("Stage 1/6: Ingesting news articles (demo=%s)...", demo)
@@ -72,6 +78,8 @@ def run_daily_brief(
         gemini_api_key=env.gemini_api_key,
         podcast_model=podcast_model,
         podcast_fallback_models=fallback_models,
+        podcast_cache_path=podcast_cache_path,
+        demoted_models=demoted_models,
         demo=demo,
     )
     if not raw_articles:
@@ -85,13 +93,20 @@ def run_daily_brief(
         len(raw_articles),
     )
     isolated_ids = {d.id for d in config.domains if d.section_type != "news"}
+    domain_cfg_map = {d.id: d for d in config.domains}
     clusters = cluster_articles(raw_articles, isolated_domain_ids=isolated_ids)
-    max_clusters_per_domain = max(8, config.brief.max_stories_per_domain_in_brief * 3)
+    default_cluster_cap = max(6, config.brief.max_stories_per_domain_in_brief * 2)
     capped_clusters = []
     domain_counts: dict[str, int] = {}
     for cluster in clusters:
+        d_cfg = domain_cfg_map.get(cluster.domain_id)
+        domain_cap = (
+            max(default_cluster_cap, d_cfg.max_stories)
+            if (d_cfg is not None and d_cfg.max_stories is not None)
+            else default_cluster_cap
+        )
         cnt = domain_counts.get(cluster.domain_id, 0)
-        if cnt < max_clusters_per_domain:
+        if cnt < domain_cap:
             capped_clusters.append(cluster)
             domain_counts[cluster.domain_id] = cnt + 1
     clusters = capped_clusters
@@ -129,6 +144,7 @@ def run_daily_brief(
             fact_model=fact_model,
             synthesis_model=synthesis_model,
             fallback_models=fallback_models,
+            demoted_models=demoted_models,
             temperature=config.llm.temperature,
         )
         mode = "demo-gemini" if demo else "live"
@@ -180,9 +196,12 @@ def run_daily_brief(
     do_llm_eval = config.brief.run_llm_eval if run_llm_eval is None else run_llm_eval
     logger.info("Stage 5/6: Evaluating brief quality (llm_judge=%s)...", do_llm_eval)
     healthy_stage3 = [m for m in brief.metadata.models_used if m.startswith("gemini-")]
-    judge_candidates = list(
+    base_judge = list(
         dict.fromkeys([*healthy_stage3, synthesis_model, *fallback_models])
     )
+    judge_candidates = [m for m in base_judge if m not in demoted_models] + [
+        m for m in base_judge if m in demoted_models
+    ]
     eval_report = evaluate_brief(
         brief,
         config,

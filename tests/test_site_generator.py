@@ -184,4 +184,17 @@ def test_date_utils_formatting_and_web_story_dates() -> None:
     assert "data-pub-date=" in html
 
 
+def test_site_generator_ignores_podcast_cache_json(tmp_path: Path) -> None:
+    site_dir = tmp_path / "site"
+    data_dir = site_dir / "data"
+    data_dir.mkdir(parents=True)
+    (data_dir / "podcast_cache.json").write_text('{"show::guid":{"story":{}}}', encoding="utf-8")
+
+    brief = _demo_brief("2026-12-19")
+    result = SiteGenerator().build_site(brief, site_dir=site_dir)
+    assert result.total_archived_days == 1
+    assert result.index_html.exists()
+
+
+
 

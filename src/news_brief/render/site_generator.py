@@ -116,7 +116,7 @@ class SiteGenerator:
         # Discover all archived briefs stored in site/data/YYYY-MM-DD.json (newest first)
         archived_briefs: list[DailyBrief] = []
         for json_file in sorted(data_dir.glob("*.json"), reverse=True):
-            if json_file.name == "archive.json":
+            if json_file.name in ("archive.json", "podcast_cache.json"):
                 continue
             try:
                 archived_briefs.append(

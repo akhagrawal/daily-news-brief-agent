@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Protocol, Sequence
 from urllib.parse import urlparse
 
@@ -40,6 +41,8 @@ def ingest_articles(
     gemini_api_key: str | None = None,
     podcast_model: str | None = None,
     podcast_fallback_models: Sequence[str] | None = None,
+    podcast_cache_path: Path | str | None = None,
+    demoted_models: set[str] | None = None,
     demo: bool = False,
 ) -> tuple[list[RawArticle], list[str]]:
     """Fetch articles across all configured domains using the selected source mode.
@@ -77,6 +80,8 @@ def ingest_articles(
             if podcast_fallback_models is not None
             else list(config.llm.fallback_models)
         ),
+        cache_path=podcast_cache_path,
+        demoted_models=demoted_models,
     )
     newsapi_source: NewsAPISource | None = None
     guardian_source: GuardianAPISource | None = (

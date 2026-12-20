@@ -73,8 +73,6 @@ def test_gemini_analyzer_runs_two_passes_and_preserves_verified_urls() -> None:
                 ],
                 strategic_implication="Direct impact on 2027 capex posture.",
                 impact="HIGH",
-                # Deliberately wrong status from model to verify deterministic override!
-                verification_status="SINGLE_SOURCE",
             ),
             ExtractedFactStory(
                 cluster_id=second_cluster.cluster_id,
@@ -88,7 +86,6 @@ def test_gemini_analyzer_runs_two_passes_and_preserves_verified_urls() -> None:
                 ],
                 strategic_implication="Direct impact on cloud compliance.",
                 impact="MEDIUM",
-                verification_status="CORROBORATED",
             ),
         ]
     )
@@ -107,7 +104,6 @@ def test_gemini_analyzer_runs_two_passes_and_preserves_verified_urls() -> None:
                 ],
                 strategic_implication="Benchmark AWS tooling against multi-cloud FinOps stacks.",
                 impact="MEDIUM",
-                verification_status="SINGLE_SOURCE",
             ),
         ]
     )
@@ -244,7 +240,6 @@ def test_gemini_analyzer_reclassifies_domain_and_includes_rigor_prompts() -> Non
                 ],
                 strategic_implication="Re-benchmark WACC for leased data centers.",
                 impact="HIGH",
-                verification_status="SINGLE_SOURCE",
             ),
             ExtractedFactStory(
                 cluster_id=ai_cluster.cluster_id,
@@ -259,7 +254,6 @@ def test_gemini_analyzer_reclassifies_domain_and_includes_rigor_prompts() -> Non
                 ],
                 strategic_implication="Lock in long-term baseload contracts.",
                 impact="MEDIUM",
-                verification_status="SINGLE_SOURCE",
             ),
         ]
     )
@@ -277,7 +271,6 @@ def test_gemini_analyzer_reclassifies_domain_and_includes_rigor_prompts() -> Non
                 ],
                 strategic_implication="Evaluate PANW AI runtime controls.",
                 impact="HIGH",
-                verification_status="SINGLE_SOURCE",
             ),
         ]
     )
@@ -355,7 +348,8 @@ def test_gemini_analyzer_reclassifies_domain_and_includes_rigor_prompts() -> Non
     assert "CONFIGURED DOMAINS:" in str(pass1_core_call["contents"])
     assert "OVERRIDE FEED DRIFT" in str(pass1_core_call["config"].system_instruction)
     assert "NO CROSS-DOMAIN RECLASSIFICATION" in str(pass1_ded_call["config"].system_instruction)
-    assert '"domain_name": "Macroeconomics, Markets & M&A"' in str(pass2_call["contents"])
+    assert '"domain_name":"Macroeconomics, Markets & M&A"' in str(pass2_call["contents"])
+    assert '"detailed_analysis"' not in str(pass2_call["contents"])
     assert "STRICTLY preserve attribution" in str(pass2_call["config"].system_instruction)
     assert "QUALITY OVER QUOTA" in str(pass2_call["config"].system_instruction)
     assert "EXACT DOMAIN ACCURACY" in str(pass2_call["config"].system_instruction)
@@ -408,7 +402,6 @@ def test_assemble_daily_brief_respects_per_domain_max_stories_override() -> None
                     key_facts=[f"Verified fact {idx}.", f"Second metric {idx}."],
                     detailed_analysis=[f"Paragraph 1 for {cid}.", f"Paragraph 2 for {cid}.", f"Paragraph 3 for {cid}."],
                     strategic_implication=f"Strategic takeaway {idx}.",
-                    verification_status="SINGLE_SOURCE",
                     impact="MEDIUM",
                 )
             )
@@ -489,7 +482,6 @@ def _minimal_core_pass_outputs(config: BriefConfig) -> tuple[list[StoryCluster],
                 ],
                 strategic_implication="Review quarterly GPU procurement assumptions.",
                 impact="HIGH",
-                verification_status="CORROBORATED" if core_cluster.is_corroborated else "SINGLE_SOURCE",
             )
         ]
     )
@@ -695,6 +687,179 @@ def test_gemini_analyzer_fails_over_immediately_on_504_deadline_exceeded() -> No
         "gemini-3.8-flash",
     ]
     assert brief.metadata.models_used == ["gemini-3.8-flash"]
+
+
+def test_pre_extracted_podcast_skips_pass1_dedicated_and_enters_pass2() -> None:
+    from news_brief.models import PodcastStoryDraft
+
+    config = load_brief_config()
+    isolated_ids = {d.id for d in config.domains if d.section_type != "news"}
+    articles, providers = ingest_articles(config, demo=True)
+    clusters = cluster_articles(articles, isolated_domain_ids=isolated_ids)
+
+    draft = PodcastStoryDraft(
+        neutral_headline="Pre-Extracted Podcast Digest Headline",
+        key_facts=["Host cited 12% margin expansion.", "Guest tracked Q1 launch date."],
+        detailed_analysis=["Pod Para 1.", "Pod Para 2.", "Pod Para 3."],
+        strategic_implication="Pre-extracted podcasts skip duplicate Pass 1 calls.",
+        impact="HIGH",
+    )
+    pod_cluster = next(c for c in clusters if c.domain_id == "news_podcasts")
+    pod_cluster.articles = [pod_cluster.articles[0].model_copy(update={"pre_extracted_story": draft})]
+    # Keep only 1 core + 1 blog + 1 pre-extracted podcast cluster to verify both paths cleanly
+    core_cluster = next(c for c in clusters if c.domain_id == "ai_cloud_compute")
+    blog_cluster = next(c for c in clusters if c.domain_id == "frontier_labs_tech_blogs")
+    subset = [core_cluster, blog_cluster, pod_cluster]
+
+    pass1_core = Pass1ExtractionOutput(
+        stories=[
+            ExtractedFactStory(
+                cluster_id=core_cluster.cluster_id,
+                domain_id=core_cluster.domain_id,
+                neutral_headline="Core Infra Headline",
+                key_facts=["Core fact 1.", "Core fact 2."],
+                detailed_analysis=["C1.", "C2.", "C3."],
+                strategic_implication="Core implication.",
+                impact="HIGH",
+            )
+        ]
+    )
+    pass1_ded = Pass1ExtractionOutput(
+        stories=[
+            ExtractedFactStory(
+                cluster_id=blog_cluster.cluster_id,
+                domain_id=blog_cluster.domain_id,
+                neutral_headline="Lab Blog Headline",
+                key_facts=["Blog fact 1.", "Blog fact 2."],
+                detailed_analysis=["B1.", "B2.", "B3."],
+                strategic_implication="Blog implication.",
+                impact="MEDIUM",
+            )
+        ]
+    )
+    pass2_out = Pass2SynthesisOutput(
+        executive_snapshot=["Point 1.", "Point 2.", "Point 3."],
+        cross_domain_connections=[
+            CrossDomainConnection(
+                title="AI Infra & Podcast Theme",
+                connected_domains=["AI, Cloud & Compute Infrastructure", "News Podcasts"],
+                linked_headlines=["Core Infra Headline", "Pre-Extracted Podcast Digest Headline"],
+                synthesis="Podcast discussion mirrors core capex reporting.",
+                strategist_takeaway="Coordinate capacity assumptions.",
+                time_horizon="NEAR-TERM (3-12M)",
+            )
+        ],
+        domain_takeaways=[
+            DomainTakeaway(domain_id="ai_cloud_compute", bottom_line="Core bottom line."),
+            DomainTakeaway(domain_id="frontier_labs_tech_blogs", bottom_line="Blog bottom line."),
+            DomainTakeaway(domain_id="news_podcasts", bottom_line="Podcast bottom line."),
+        ],
+        watchlist=[
+            WatchlistItem(
+                catalyst="Capex Review",
+                domain="AI, Cloud & Compute Infrastructure",
+                expected_window="30 days",
+                strategic_trigger="Check guidance.",
+            ),
+            WatchlistItem(
+                catalyst="Podcast Follow-up",
+                domain="News Podcasts",
+                expected_window="Weekly",
+                strategic_trigger="Track analyst consensus.",
+            ),
+        ],
+    )
+
+    fake_models = _FakeGeminiModels(pass1_core, pass2_out, pass1_ded)
+    analyzer = GeminiBriefAnalyzer(
+        api_key="test-key",
+        fact_model="gemini-4-hydrogen",
+        synthesis_model="gemini-4-hydrogen",
+        client=SimpleNamespace(models=fake_models),  # type: ignore[arg-type]
+    )
+    brief = analyzer.analyze(
+        config=config,
+        clusters=subset,
+        total_articles_ingested=3,
+        sources_used=providers,
+        brief_date="2026-12-19",
+    )
+
+    pass1_ded_contents = str(fake_models.calls[1]["contents"])
+    pass2_contents = str(fake_models.calls[2]["contents"])
+    assert "news_podcasts" not in pass1_ded_contents
+    assert "frontier_labs_tech_blogs" in pass1_ded_contents
+    assert "Pre-Extracted Podcast Digest Headline" in pass2_contents
+    sections = {s.domain_id: s for s in brief.domain_sections}
+    assert sections["news_podcasts"].stories[0].neutral_headline == "Pre-Extracted Podcast Digest Headline"
+    assert sections["news_podcasts"].stories[0].detailed_analysis == ["Pod Para 1.", "Pod Para 2.", "Pod Para 3."]
+
+
+def test_shared_demoted_models_and_compact_serialize_clusters() -> None:
+    import json
+
+    from news_brief.agent.analyzer import _serialize_clusters
+
+    # Verify _serialize_clusters caps lead at 3500, secondary at 1400, and outputs compact JSON
+    long_articles = [
+        RawArticle(
+            title=f"Title {i}",
+            content="X" * 6000,
+            url=f"https://example.com/{i}",
+            source_name=f"Outlet {i}",
+            domain_id="ai_cloud_compute",
+            domain_name="AI, Cloud & Compute Infrastructure",
+            provider="rss",
+        )
+        for i in range(4)
+    ]
+    cluster = StoryCluster(
+        cluster_id="ai_cloud_compute_01",
+        domain_id="ai_cloud_compute",
+        domain_name="AI, Cloud & Compute Infrastructure",
+        canonical_title="Title 0",
+        articles=long_articles,
+    )
+    serialized = _serialize_clusters([cluster])
+    assert "\n" not in serialized
+    parsed = json.loads(serialized)
+    assert len(parsed[0]["articles"]) == 3
+    assert len(parsed[0]["articles"][0]["text"]) == 3500
+    assert len(parsed[0]["articles"][1]["text"]) == 1400
+    assert len(parsed[0]["articles"][2]["text"]) == 1400
+
+    # Verify shared demoted_models from Stage 1 causes Pass 1 Core to skip demoted models immediately
+    config = load_brief_config()
+    clusters, pass1_out, pass2_out = _minimal_core_pass_outputs(config)
+    attempted_models: list[str] = []
+
+    class _TrackingModels:
+        def generate_content(self, *, model: str, contents: str, config: object) -> SimpleNamespace:
+            attempted_models.append(model)
+            schema = getattr(config, "response_schema", None)
+            if schema is Pass1ExtractionOutput:
+                return SimpleNamespace(parsed=pass1_out, text=pass1_out.model_dump_json())
+            return SimpleNamespace(parsed=pass2_out, text=pass2_out.model_dump_json())
+
+    shared_demoted = {"gemini-4-hydrogen", "gemini-3.8-flash"}
+    analyzer = GeminiBriefAnalyzer(
+        api_key="test-key",
+        fact_model="gemini-4-hydrogen",
+        synthesis_model="gemini-4-hydrogen",
+        fallback_models=["gemini-3.8-flash", "gemini-3.5-flash-lite"],
+        demoted_models=shared_demoted,
+        client=SimpleNamespace(models=_TrackingModels()),  # type: ignore[arg-type]
+    )
+    brief = analyzer.analyze(
+        config=config,
+        clusters=clusters,
+        total_articles_ingested=1,
+        sources_used=["RSS"],
+        brief_date="2026-12-19",
+    )
+    assert attempted_models == ["gemini-3.5-flash-lite", "gemini-3.5-flash-lite"]
+    assert brief.metadata.models_used == ["gemini-3.5-flash-lite"]
+
 
 
 

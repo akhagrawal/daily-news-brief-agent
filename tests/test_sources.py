@@ -526,11 +526,26 @@ def test_podcast_source_enclosure_fallback_and_gemini_audio_upload() -> None:
         def delete(self, *, name: str) -> None:
             deleted_names.append(name)
 
+    from news_brief.models import PodcastStoryDraft
+
+    draft = PodcastStoryDraft(
+        neutral_headline="Tech Brew Ride Home Covers Enterprise Inference Costs",
+        key_facts=[
+            "Host noted enterprise inference costs dropped 28% year-over-year.",
+            "Cloud providers expanded custom silicon deployments across regional clusters.",
+        ],
+        detailed_analysis=[
+            "Paragraph 1 summarizes inference pricing shifts and enterprise adoption.",
+            "Paragraph 2 unpacks cloud capital expenditure and accelerator capacity trends.",
+            "Paragraph 3 assesses competitive positioning for enterprise AI buyers.",
+        ],
+        strategic_implication="Benchmark inference unit costs quarterly against hybrid routing options.",
+        impact="MEDIUM",
+    )
+
     class _FakeModels:
         def generate_content(self, *, model: str, contents: object, config: object) -> SimpleNamespace:
-            return SimpleNamespace(
-                text="Segment 1: Host noted enterprise inference costs dropped 28% year-over-year."
-            )
+            return SimpleNamespace(parsed=draft, text=draft.model_dump_json())
 
     fake_genai = SimpleNamespace(files=_FakeFiles(), models=_FakeModels())
     domain = DomainConfig(
@@ -553,8 +568,10 @@ def test_podcast_source_enclosure_fallback_and_gemini_audio_upload() -> None:
     assert len(articles) == 1
     assert articles[0].url == "https://cdn.example.com/ridehome.mp3"
     assert articles[0].provider == "podcast"
-    assert "MP3 Audio (Gemini Multimodal Digest)" in articles[0].content
-    assert "enterprise inference costs dropped 28%" in articles[0].content
+    assert articles[0].pre_extracted_story == draft
+    assert "MP3 Audio (Gemini Structured Brief)" in articles[0].content
+    assert "inference pricing shifts and enterprise adoption" in articles[0].content
+    assert "enterprise inference costs dropped 28%" in articles[0].pre_extracted_story.key_facts[0]
     assert len(uploaded_calls) == 1
     assert polled_names == ["files/audio-123"]
     assert deleted_names == ["files/audio-123"]
@@ -771,7 +788,7 @@ def test_load_brief_config_sets_podcast_and_fallback_models() -> None:
     config = load_brief_config()
     assert config.llm.fact_extraction_model == "gemini-4-hydrogen"
     assert config.llm.synthesis_model == "gemini-4-hydrogen"
-    assert config.llm.podcast_model == "gemini-3.8-flash"
+    assert config.llm.podcast_model == "gemini-3.5-flash-lite"
     assert config.llm.fallback_models == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
 
 
@@ -780,6 +797,7 @@ def test_podcast_source_falls_back_across_models_and_reuses_uploaded_file() -> N
     from email.utils import format_datetime
     from types import SimpleNamespace
 
+    from news_brief.models import PodcastStoryDraft
     from news_brief.sources.podcast import PodcastRSSSource
 
     now = datetime.now(timezone.utc)
@@ -808,6 +826,13 @@ def test_podcast_source_falls_back_across_models_and_reuses_uploaded_file() -> N
     uploaded_calls: list[dict[str, object]] = []
     deleted_names: list[str] = []
     called_models: list[str] = []
+    fallback_draft = PodcastStoryDraft(
+        neutral_headline="Fallback Model Transcribed Tech Brew Episode",
+        key_facts=["Fallback model transcribed the show.", "Enterprise AI spending stayed elevated."],
+        detailed_analysis=["Para 1.", "Para 2.", "Para 3."],
+        strategic_implication="Maintain multi-model podcast failover.",
+        impact="MEDIUM",
+    )
 
     class _FakeFiles:
         def upload(self, *, file: str, config: object) -> SimpleNamespace:
@@ -827,7 +852,7 @@ def test_podcast_source_falls_back_across_models_and_reuses_uploaded_file() -> N
                 raise RuntimeError(
                     "429 RESOURCE_EXHAUSTED. GenerateRequestsPerDayPerProjectPerModel-FreeTier exceeded"
                 )
-            return SimpleNamespace(text="Segment 1: Fallback model transcribed the show.")
+            return SimpleNamespace(parsed=fallback_draft, text=fallback_draft.model_dump_json())
 
     fake_genai = SimpleNamespace(files=_FakeFiles(), models=_FakeModels())
     domain = DomainConfig(
@@ -855,8 +880,8 @@ def test_podcast_source_falls_back_across_models_and_reuses_uploaded_file() -> N
     assert len(uploaded_calls) == 1
     assert deleted_names == ["files/audio-fallback"]
     assert source._last_used_model == "gemini-3.5-flash-lite"
-    assert "MP3 Audio (Gemini Multimodal Digest)" in articles[0].content
-    assert "Fallback model transcribed the show." in articles[0].content
+    assert articles[0].pre_extracted_story == fallback_draft
+    assert "MP3 Audio (Gemini Structured Brief)" in articles[0].content
 
 
 def test_podcast_source_fast_failover_on_504_and_low_thinking_config() -> None:
@@ -866,6 +891,7 @@ def test_podcast_source_fast_failover_on_504_and_low_thinking_config() -> None:
 
     from google.genai import types
 
+    from news_brief.models import PodcastStoryDraft
     from news_brief.sources.podcast import PodcastRSSSource
 
     now = datetime.now(timezone.utc)
@@ -895,6 +921,13 @@ def test_podcast_source_fast_failover_on_504_and_low_thinking_config() -> None:
         raise AssertionError(f"Unexpected HTTP request: {url}")
 
     calls: list[tuple[str, object]] = []
+    ok_draft = PodcastStoryDraft(
+        neutral_headline="Fallback Digest Succeeded Quickly",
+        key_facts=["Digest succeeded on fallback.", "Show notes captured cleanly."],
+        detailed_analysis=["Para 1.", "Para 2.", "Para 3."],
+        strategic_implication="Fast failover keeps daily run times bounded.",
+        impact="MEDIUM",
+    )
 
     class _FakeFiles:
         def upload(self, *, file: str, config: object) -> SimpleNamespace:
@@ -911,7 +944,7 @@ def test_podcast_source_fast_failover_on_504_and_low_thinking_config() -> None:
             calls.append((model, getattr(config, "thinking_config", None)))
             if model == "gemini-3.8-flash":
                 raise RuntimeError("504 DEADLINE_EXCEEDED. Deadline expired before operation could complete.")
-            return SimpleNamespace(text="Segment 1: Digest succeeded quickly on fallback.")
+            return SimpleNamespace(parsed=ok_draft, text=ok_draft.model_dump_json())
 
     fake_genai = SimpleNamespace(files=_FakeFiles(), models=_FakeModels())
     domain = DomainConfig(
@@ -939,9 +972,6 @@ def test_podcast_source_fast_failover_on_504_and_low_thinking_config() -> None:
     articles = source.fetch_domain(domain, lookback_hours=72, max_articles=4)
 
     assert len(articles) == 3
-    # Show 1: 1 call to 3.8-flash (504 -> instant failover) -> 3.5-flash-lite
-    # Show 2: 1 call to 3.8-flash (504 -> 2nd consecutive failure -> demoted) -> 3.5-flash-lite
-    # Show 3: skips demoted 3.8-flash -> goes straight to 3.5-flash-lite!
     assert [m for m, _ in calls] == [
         "gemini-3.8-flash",
         "gemini-3.5-flash-lite",
@@ -955,6 +985,115 @@ def test_podcast_source_fast_failover_on_504_and_low_thinking_config() -> None:
         if m == "gemini-3.8-flash"
     )
     assert all(cfg is None for m, cfg in calls if m == "gemini-3.5-flash-lite")
+
+
+def test_podcast_source_caches_episodes_by_guid_and_skips_reupload(tmp_path: object) -> None:
+    from datetime import datetime, timedelta, timezone
+    from email.utils import format_datetime
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from news_brief.models import PodcastStoryDraft
+    from news_brief.sources.podcast import PodcastRSSSource
+
+    now = datetime.now(timezone.utc)
+    pub = format_datetime(now - timedelta(hours=2))
+    current_guid = {"val": "ep-guid-101", "title": "Daily Episode One", "mp3": "ep101.mp3"}
+
+    def _xml() -> bytes:
+        return (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">'
+            "<channel><title>The Daily (NYT)</title>"
+            f"<item><title>{current_guid['title']}</title>"
+            "<link>https://www.nytimes.com/the-daily</link>"
+            f"<guid>{current_guid['val']}</guid>"
+            f"<pubDate>{pub}</pubDate>"
+            "<itunes:duration>30:00</itunes:duration>"
+            "<description>Generic show notes.</description>"
+            f'<enclosure url="https://cdn.example.com/{current_guid["mp3"]}" type="audio/mpeg" length="12345" />'
+            "</item></channel></rss>"
+        ).encode("utf-8")
+
+    mp3_downloads = 0
+    uploads = 0
+    gen_calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal mp3_downloads
+        if str(request.url).endswith("daily.xml"):
+            return httpx.Response(200, content=_xml())
+        if str(request.url).endswith(".mp3"):
+            mp3_downloads += 1
+            return httpx.Response(200, content=b"ID3-fake-mp3", headers={"content-length": "12"})
+        raise AssertionError(f"Unexpected HTTP request: {request.url}")
+
+    draft = PodcastStoryDraft(
+        neutral_headline="The Daily Examines Regional Policy Shift",
+        key_facts=["Host outlined timeline for reform.", "Vote expected next Tuesday."],
+        detailed_analysis=["Para 1.", "Para 2.", "Para 3."],
+        strategic_implication="Monitor municipal implementation schedule.",
+        impact="MEDIUM",
+    )
+
+    class _FakeFiles:
+        def upload(self, *, file: str, config: object) -> SimpleNamespace:
+            nonlocal uploads
+            uploads += 1
+            return SimpleNamespace(name=f"files/audio-{uploads}", state=SimpleNamespace(name="ACTIVE"))
+
+        def get(self, *, name: str) -> SimpleNamespace:
+            return SimpleNamespace(name=name, state=SimpleNamespace(name="ACTIVE"))
+
+        def delete(self, *, name: str) -> None:
+            pass
+
+    class _FakeModels:
+        def generate_content(self, *, model: str, contents: object, config: object) -> SimpleNamespace:
+            nonlocal gen_calls
+            gen_calls += 1
+            return SimpleNamespace(parsed=draft, text=draft.model_dump_json())
+
+    cache_file = Path(str(tmp_path)) / "podcast_cache.json"
+    domain = DomainConfig(
+        id="news_podcasts",
+        name="News Podcasts",
+        short_label="Podcasts",
+        section_type="podcast",
+        max_stories=4,
+        rss_feeds=[RSSFeedConfig(name="The Daily (NYT)", url="https://feeds.example.com/daily.xml")],
+    )
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    source = PodcastRSSSource(
+        gemini_api_key="test-key",
+        cache_path=cache_file,
+        poll_interval_seconds=0.0,
+        retry_wait_seconds=0.0,
+        client=client,
+        genai_client=SimpleNamespace(files=_FakeFiles(), models=_FakeModels()),
+    )
+
+    # First run: cache miss -> downloads MP3, uploads, calls Gemini, writes cache
+    first = source.fetch_domain(domain, lookback_hours=72, max_articles=4)
+    assert len(first) == 1
+    assert first[0].pre_extracted_story == draft
+    assert (mp3_downloads, uploads, gen_calls) == (1, 1, 1)
+    assert cache_file.exists()
+
+    # Second run with same GUID -> cache hit, 0 downloads / uploads / Gemini calls
+    second = source.fetch_domain(domain, lookback_hours=72, max_articles=4)
+    assert len(second) == 1
+    assert second[0].pre_extracted_story == draft
+    assert "(Cached)" in second[0].content
+    assert (mp3_downloads, uploads, gen_calls) == (1, 1, 1)
+
+    # Third run with new GUID sharing the SAME generic NYT link -> cache miss!
+    current_guid.update({"val": "ep-guid-102", "title": "Daily Episode Two", "mp3": "ep102.mp3"})
+    third = source.fetch_domain(domain, lookback_hours=72, max_articles=4)
+    assert len(third) == 1
+    assert third[0].pre_extracted_story == draft
+    assert (mp3_downloads, uploads, gen_calls) == (2, 2, 2)
+
 
 
 

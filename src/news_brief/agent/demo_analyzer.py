@@ -104,7 +104,6 @@ class DemoBriefAnalyzer:
                 ExtractedFactStory(
                     cluster_id=cluster.cluster_id,
                     domain_id=cluster.domain_id,
-                    verification_status="CORROBORATED" if cluster.is_corroborated else "SINGLE_SOURCE",
                     **kwargs,  # type: ignore[arg-type]
                 )
             )

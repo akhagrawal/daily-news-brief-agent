@@ -136,7 +136,7 @@ def _run_llm_judge(
                 )
             response = client.models.generate_content(
                 model=candidate,
-                contents=f"Audit this daily brief JSON:\n{brief.model_dump_json(indent=2)}",
+                contents=f"Audit this daily brief JSON:\n{brief.model_dump_json()}",
                 config=types.GenerateContentConfig(**gen_kwargs),
             )
             if getattr(response, "parsed", None) is not None and isinstance(

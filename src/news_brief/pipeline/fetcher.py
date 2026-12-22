@@ -79,7 +79,7 @@ class _ArticleParagraphExtractor(HTMLParser):
             self._current_chunks.append(data)
 
 
-def extract_readable_text(html_body: str, *, max_chars: int = 5500) -> str:
+def extract_readable_text(html_body: str, *, max_chars: int = 6000) -> str:
     """Extract clean article body paragraphs from raw HTML."""
     parser = _ArticleParagraphExtractor()
     parser.feed(html_body)
@@ -137,7 +137,7 @@ def enrich_clusters_with_full_text(
     *,
     max_articles_per_cluster: int = 2,
     timeout_seconds: float = 8.0,
-    max_chars: int = 4000,
+    max_chars: int = 6000,
     max_workers: int = 8,
     client: httpx.Client | None = None,
 ) -> int:

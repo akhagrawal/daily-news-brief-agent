@@ -99,7 +99,7 @@ def _serialize_clusters(clusters: list[StoryCluster]) -> str:
                     {
                         "source": a.source_name,
                         "published_at": a.published_at.isoformat() if a.published_at else None,
-                        "text": a.combined_text[: 3500 if idx == 0 else 1400],
+                        "text": a.combined_text[: 8000 if idx == 0 else 1400],
                     }
                     for idx, a in enumerate(c.articles[:3])
                 ],

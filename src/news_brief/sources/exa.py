@@ -56,7 +56,7 @@ class ExaNewsSource:
         api_key: str,
         exclude_domains: list[str] | None = None,
         search_type: str = "auto",
-        max_text_chars: int = 4000,
+        max_text_chars: int = 8000,
         timeout_seconds: float = 20.0,
         client: httpx.Client | None = None,
     ) -> None:

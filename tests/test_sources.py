@@ -1301,7 +1301,7 @@ def test_exa_news_source_fetches_full_text_and_trips_auth_circuit_breaker() -> N
     assert req_body["category"] == "news"
     assert req_body["numResults"] == 10  # capped to stay inside $7/1k tier
     assert "startPublishedDate" in req_body
-    assert req_body["contents"] == {"text": {"maxCharacters": 4000}}
+    assert req_body["contents"] == {"text": {"maxCharacters": 8000}}
     assert req_body["excludeDomains"] == ["dailymail.co.uk"]
 
     assert len(articles) == 1

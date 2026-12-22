@@ -810,11 +810,11 @@ def test_shared_demoted_models_and_compact_serialize_clusters() -> None:
 
     from news_brief.agent.analyzer import _serialize_clusters
 
-    # Verify _serialize_clusters caps lead at 3500, secondary at 1400, and outputs compact JSON
+    # Verify _serialize_clusters caps lead at 8000, secondary at 1400, and outputs compact JSON
     long_articles = [
         RawArticle(
             title=f"Title {i}",
-            content="X" * 6000,
+            content="X" * 9500,
             url=f"https://example.com/{i}",
             source_name=f"Outlet {i}",
             domain_id="ai_cloud_compute",
@@ -834,7 +834,7 @@ def test_shared_demoted_models_and_compact_serialize_clusters() -> None:
     assert "\n" not in serialized
     parsed = json.loads(serialized)
     assert len(parsed[0]["articles"]) == 3
-    assert len(parsed[0]["articles"][0]["text"]) == 3500
+    assert len(parsed[0]["articles"][0]["text"]) == 8000
     assert len(parsed[0]["articles"][1]["text"]) == 1400
     assert len(parsed[0]["articles"][2]["text"]) == 1400
 

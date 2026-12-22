@@ -117,7 +117,7 @@ class GuardianAPISource:
                 continue
             fields = item.get("fields") or {}
             trail = _clean_text(fields.get("trailText"))[:1200]
-            body = _clean_text(fields.get("bodyText"))[:5500]
+            body = _clean_text(fields.get("bodyText"))[:8000]
             articles.append(
                 RawArticle(
                     title=title,

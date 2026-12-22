@@ -1,6 +1,6 @@
 # How Your Daily Strategic Intelligence Brief Works
 
-Think of this system as **an automated morning newsroom that lives in the cloud**. Every morning at **11:17 UTC** (6:17 AM EST / 7:17 AM EDT), a virtual computer spins up automatically, gathers hundreds of news articles and podcast episodes, cross-checks overlapping stories, reads the full text, writes a neutral executive brief using Google's **`gemini-4-helium`** AI model, builds a searchable website and PDF, audits its own writing for bias, and emails you the result — all in about **4 to 4.5 minutes**, with zero manual work on your laptop.
+Think of this system as **an automated morning newsroom that lives in the cloud**. Every morning at **11:17 UTC** (6:17 AM EST / 7:17 AM EDT), a virtual computer spins up automatically, gathers hundreds of news articles and podcast episodes, cross-checks overlapping stories, reads the full text, writes a neutral executive brief using Google's **`gemini-4-helium`** AI model, builds a searchable website and PDF, audits its own writing for bias, and emails you the result — all in about **4 to 5 minutes**, with zero manual work on your laptop.
 
 This guide explains how every piece works in plain English, why each engineering decision exists, and what real-world impact it has on the brief you read every morning.
 
@@ -11,9 +11,9 @@ This guide explains how every piece works in plain English, why each engineering
 ```mermaid
 flowchart TD
     Trigger["Morning Alarm: GitHub Actions (11:17 UTC)"] --> Restore["Restore Previous Website Archive (gh-pages)"]
-    Restore --> S1["Stage 1: Gather Raw News and Podcasts (5 Live Sources)"]
-    S1 --> S2["Stage 2: Deduplicate, Cluster, and Read Full Text"]
-    S2 --> S3["Stage 3: Two-Pass AI Analyst (gemini-4-helium)"]
+    Restore --> S1["Stage 1: Gather Raw News, Podcasts, and Broadcast Corroboration"]
+    S1 --> S2["Stage 2: Deduplicate, Cluster, Attach Broadcasts, and Read Full Text"]
+    S2 --> S3["Stage 3: Two-Pass AI Analyst (Pass 1 LOW, Dedup, Pass 2 MEDIUM)"]
     S3 --> S4["Stage 4: Build Website, PDF, and Search Index"]
     S4 --> S5["Stage 5: Automated Quality and Bias Audit"]
     S5 --> S6["Stage 6: Publish to GitHub Pages and Send Email"]
@@ -21,10 +21,10 @@ flowchart TD
 
 | Stage | Newsroom Analogy | What Happens | Typical Result |
 |---|---|---|---|
-| **1. Ingest** | Wire desk & reporters | Pulls articles from 5 independent sources + 6 podcasts | ~270 raw items |
-| **2. Clean & Group** | Assignment editor | Strips duplicates, groups same-event coverage, fetches full articles | ~90 clusters (~29 corroborated) |
-| **3. Analyze** | Senior analysts | Two-pass AI extracts neutral facts first, then connects dots across domains | ~47–50 deep stories |
-| **4. Render** | Print & web desk | Generates the responsive website, search index, and executive PDF | Multi-day archive + PDF |
+| **1. Ingest** | Wire desk & reporters | Pulls articles from 5 independent sources, 7 podcasts, and NPR News Now broadcast headlines | ~270+ raw items |
+| **2. Clean & Group** | Assignment editor | Strips duplicates, clusters overlapping coverage, attaches broadcast corroboration, fetches full articles | ~90 clusters (~29+ corroborated) |
+| **3. Analyze** | Senior analysts | Pass 1 extracts neutral facts, cross-section dedup removes repeats, Pass 2 connects dots across domains | ~47–50 deep stories |
+| **4. Render** | Print & web desk | Generates the responsive website (with cloud sync), search index, and executive PDF | Multi-day archive + PDF |
 | **5. Evaluate** | Copy editor | Checks domain coverage, depth, corroboration, and loaded language | PASS / WARN scorecard |
 | **6. Deliver** | Distribution | Publishes live website and emails summary with quick-jump links | Inbox + live web app |
 
@@ -44,9 +44,9 @@ You never have to leave your laptop running or install software to receive the b
 
 ---
 
-## Stage 1 — Gathering the Raw Material (5 Live Sources → 11 Sections)
+## Stage 1 — Gathering the Raw Material (6 Live Inputs → 11 Sections)
 
-Relying on one news feed creates blind spots and paywall gaps. Stage 1 (orchestrated by [base.py](../src/news_brief/sources/base.py)) pulls from **five complementary sources** and routes them into **four distinct section types** so objective news, vendor announcements, deep-dive topics, and opinion podcasts never get mixed together.
+Relying on one news feed creates blind spots and paywall gaps. Stage 1 (orchestrated by [base.py](../src/news_brief/sources/base.py)) pulls from **five primary sources plus broadcast corroboration** and routes them into **four distinct section types** so objective news, vendor announcements, deep-dive topics, and opinion podcasts never get mixed together.
 
 ```mermaid
 flowchart LR
@@ -58,18 +58,20 @@ flowchart LR
     GSearch --> Ded
     Exa["Exa News Search API"] --> Core
     Exa --> Ded
-    Pod["Podcast RSS and Transcripts (6 Shows)"] --> Podcasts["News Podcasts (1 Section)"]
+    Pod["Podcast RSS and Transcripts (7 Shows)"] --> Podcasts["News Podcasts (1 Section)"]
+    NPR["NPR News Now Broadcast"] --> Corrob["Corroboration Only (No Standalone Cards)"]
 ```
 
-### The 5 Data Sources Explained
+### The Data Sources Explained
 
 | Source | How It Works (Plain English) | Text Limit | Outcome & Impact |
 |---|---|---:|---|
 | **Curated RSS Feeds** ([rss.py](../src/news_brief/sources/rss.py)) | Reads 71 hand-picked headline feeds (Reuters/FT/Bloomberg/CNBC/BBC/NPR/Fed/SEC/local papers) using **round-robin interleaving** — taking 1 story from each feed in turns. | Snippet (enriched in Stage 2) | Prevents noisy high-volume sites from drowning out slower official releases like Federal Reserve or SEC announcements. |
 | **The Guardian Open API** ([guardian.py](../src/news_brief/sources/guardian.py)) | Uses your free Guardian API key to fetch complete, clean article bodies directly from The Guardian's database, then skips duplicate Guardian RSS entries. | **8,000 chars** | Delivers full, paywall-free international and tech journalism with zero messy web scraping. |
-| **Gemini Google Search** ([gemini_search.py](../src/news_brief/sources/gemini_search.py)) | Uses Gemini's Interactions API with Google Search grounding and plain-text `### STORY` blocks so Google attaches verified inline `url_citation` links to every story. Resolves Google redirect links back to the real publisher URL. | Grounded summary | Replaced flaky GDELT (which frequently blocked GitHub runners with HTTP `429` errors). Surfaces breaking global stories — like international protests or diplomacy — outside static RSS feeds, with **0 unverified links**. |
-| **Exa News Search API** ([exa.py](../src/news_brief/sources/exa.py)) | Sends natural-language topic queries to Exa's AI-native news search index, returning recent articles plus clean extracted full text. | **8,000 chars** | Dramatically boosts multi-source corroboration (recent run jumped from **9–10** to **29** corroborated stories) and skips redundant scraping because clean text is already attached. |
-| **Podcast RSS & Transcripts** ([podcast.py](../src/news_brief/sources/podcast.py)) | Checks 6 news podcast feeds and uses a smart 3-tier waterfall (transcript → MP3 audio → show notes) with persistent episode caching. | Up to **180,000 chars** transcript | Captures concrete takeaways, arguments, and specific examples from audio shows that never appear in print wires. |
+| **Gemini Google Search** ([gemini_search.py](../src/news_brief/sources/gemini_search.py)) | Uses Gemini's Interactions API with Google Search grounding and plain-text `### STORY` blocks so Google attaches verified inline `url_citation` links to every story. Resolves Google redirect links back to the real publisher URL. | Grounded summary | Replaced flaky GDELT (which frequently blocked GitHub runners with HTTP `429` errors). Surfaces breaking global stories outside static RSS feeds, with **0 unverified links**. |
+| **Exa News Search API** ([exa.py](../src/news_brief/sources/exa.py)) | Sends natural-language topic queries to Exa's AI-native news search index, returning recent articles plus clean extracted full text. | **8,000 chars** | Dramatically boosts multi-source corroboration (jumped from **9–10** to **29** corroborated stories) and skips redundant scraping because clean text is already attached. |
+| **News Podcasts** ([podcast.py](../src/news_brief/sources/podcast.py)) | Checks 7 news podcast feeds using a 3-tier waterfall (transcript → MP3 audio → show notes) with persistent episode caching. | Up to **180,000 chars** transcript | Captures concrete takeaways, arguments, and specific examples from audio shows that never appear in print wires. |
+| **Broadcast Corroboration** ([podcast.py](../src/news_brief/sources/podcast.py)) | Extracts 1–2 sentence headline bulletins from **NPR News Now** and attaches them only as corroborating sources onto matching news clusters (never standalone stories). | Short bulletin items | Adds fast, high-breadth broadcast verification without cluttering your Podcast section with 5-minute headline recaps. |
 
 ### How Podcasts Are Processed (3-Tier Waterfall + Cache)
 
@@ -91,12 +93,37 @@ flowchart TD
 ```
 
 - **Why `prompt_version` matters:** When we upgraded the podcast instructions to demand *concrete takeaways* instead of generic descriptions ("they discussed trade-offs"), bumping `prompt_version` automatically forced old summaries to regenerate once, then stay cached afterward.
-- **Outcome & Impact:** All 6 podcasts (*Breaking Points*, *Tech Brew Ride Home*, *The a16z Show*, *The Daily (NYT)*, *Mehdi Unfiltered*, and *NPR News Now*) stay fast and cheap across runs while preserving the specific points hosts and guests actually made.
+
+### Which News Sources & Podcasts Follow Which Path?
+
+Understanding which path each source typically takes helps you gauge the depth behind each story card:
+
+#### News Outlets (Verified from Live Run Logs)
+
+| Path | Typical Outlets | Data Quality |
+|---|---|---|
+| **A. Clean Official / Neural Full-Text API (up to 8,000 chars)** | **The Guardian** (Guardian API) + **Exa results** across Reuters, AP, CNBC, Yahoo Finance, and local outlets | **Highest** — clean full article text, zero scraping noise, skips HTML fetch |
+| **B. Open RSS + Full HTML Scrape (`200 OK`, up to 6,000 chars)** | **BBC**, **NPR**, **Al Jazeera**, **TechCrunch**, **Ars Technica**, **The Hacker News**, **BleepingComputer**, **SecurityWeek**, **The Register**, **OpenAI / DeepMind / AWS / Azure / Cloudflare blogs**, **SEC / Fed / EU Press**, **Gothamist**, **THE CITY**, **NY1**, **CP24**, **CTV News**, **CityNews Toronto** | **Very high** — full article body extracted cleanly |
+| **C. Grounded Search Summaries (verified citations)** | **Gemini Google Search** (citing Reuters, FT, WSJ, AP, and regional outlets) | **Medium–High** — factual summary anchored to verified canonical URL (and scraped via Path B if open) |
+| **D. Paywalled / Bot-Blocked (`403` on scrape → snippet only)** | **Bloomberg**, **The Hill**, **Forbes**, direct **AP News** scrapes, and most **FT / NYT** links | **Headline + RSS summary only** unless corroborated in the same cluster by Exa, Gemini Search, or an open Path B outlet |
+
+#### Podcasts & Broadcasts
+
+| Show | Section Role | Typical Path Taken | Data Quality |
+|---|---|---|---|
+| **Breaking Points** | News Podcasts | **Tier 1:** Written RSS transcript (up to 180k chars) | Full episode (cleanest & fastest) |
+| **The Daily (NYT)** | News Podcasts | **Tier 2:** Full MP3 audio upload → Gemini listens directly | Full episode (native audio) |
+| **The a16z Show** | News Podcasts | **Tier 2:** Full MP3 audio upload → Gemini listens directly | Full episode |
+| **Tech Brew Ride Home** | News Podcasts | **Tier 2:** Full MP3 audio upload → Gemini listens directly | Full episode |
+| **Mehdi Unfiltered** | News Podcasts | **Tier 2:** Full MP3 audio upload → Gemini listens directly | Full episode |
+| **Pivot** | News Podcasts | **Tier 2:** Full MP3 audio upload → Gemini listens directly | Full episode |
+| **Andrew Yang Podcast** | News Podcasts | **Tier 2:** Full MP3 audio upload → Gemini listens directly | Full episode |
+| **NPR News Now** | Broadcast Corroboration | **Tier 2:** Short ~5-min MP3 → headline bullets attached to matching news clusters | High-breadth corroboration only (no standalone card) |
 
 ### Editorial Guardrails & All 11 Sections
 
 Three simple rules protect quality before AI ever reads a word:
-- **Section Isolation:** `Frontier Labs Tech Blogs` is separated from independent news so marketing claims from AI labs are never mistaken for objective third-party reporting.
+- **Section Isolation:** `Frontier Labs Tech Blogs` and `News Podcasts` stay completely isolated so first-party marketing claims and opinion commentary are never mixed with objective third-party reporting.
 - **Keyword Gatekeeping:** `Palo Alto Networks News` checks every candidate against a `required_keywords` list (`panw`, `pan-os`, `unit 42`, `prisma`, `cortex`, etc.) so unrelated news about the city of Palo Alto never sneaks in.
 - **Tabloid Exclusion:** Five low-signal or tabloid domains (`dailymail.co.uk`, `nypost.com`, `breitbart.com`, `buzzfeed.com`, `tmz.com`) are automatically filtered out across search and news sources.
 
@@ -112,24 +139,22 @@ Three simple rules protect quality before AI ever reads a word:
 | **New York City News** | Dedicated topic | 6 | 24h | 7 | Yes | — |
 | **Toronto News** | Dedicated topic | 3 | 24h | 7 | Yes | — |
 | **Palo Alto Networks News** | Dedicated topic | 3 | 72h | 8 | Yes | — |
-| **News Podcasts** | Podcast | 6 | 72h | 6 | — | — |
+| **News Podcasts** | Podcast | 7 | 72h | 7 | — | — |
 
 ---
 
 ## Stage 2 — Deduplication, Clustering & Full-Text Enrichment
 
-After Stage 1 returns ~270 raw items, Stage 2 acts like a smart assignment editor so the AI isn't reading the same story five times — and isn't stuck judging big news from a one-sentence headline.
+After Stage 1 returns ~270+ raw items, Stage 2 acts like a smart assignment editor so the AI isn't reading the same story five times — and isn't stuck judging big news from a one-sentence headline.
 
 1. **Exact URL Cleanup ([dedup.py](../src/news_brief/pipeline/dedup.py)):** Strips tracking tags (`utm_source`, `fbclid`, `gclid`, `ref`, etc.) and `www.` prefixes so two links to the same article collapse into one — keeping whichever version has the longest, richest text.
 2. **Anchor-Weighted Story Clustering:** Compares articles using words from the headline, description, and lead text, giving **extra weight to specific anchors** — numbers, dollar figures, security flaw codes like `CVE-2026-...`, and acronyms (like `TSMC` or `FTC`). When two independent outlets share enough weighted anchors, they are bundled into a single **Story Cluster** and tagged as **Corroborated (2+ sources)**.
-3. **Bucket Isolation:** Dedicated sections (NYC, Toronto, Palo Alto Networks, Frontier Labs, Podcasts) are clustered inside their own separate buckets so a local story never steals or merges away from a global section.
-4. **Smart Full-Text Scraping ([fetcher.py](../src/news_brief/pipeline/fetcher.py)):** For articles that only came with a short RSS snippet (fewer than **1,200 characters**), the system fetches up to 8 web pages at a time in parallel, strips menus/ads/scripts, and keeps up to **6,000 characters** of clean body paragraphs.
+3. **Smart Cross-Section Ownership:** `Frontier Labs` and `Podcasts` remain strictly isolated. Dedicated topic sections (`NYC News`, `Toronto News`, `Palo Alto Networks News`) cluster in the shared pool with core news so overlapping stories merge cleanly into **one** cluster — and the dedicated section gets **first claim** on matching stories so namesake sections keep their coverage without repeating in core news.
+4. **Broadcast Corroboration Attachment:** After clusters are formed, **NPR News Now** headline items attach onto matching news clusters (raising corroboration without ever creating standalone cards or self-corroborating an existing NPR print story).
+5. **Smart Full-Text Scraping ([fetcher.py](../src/news_brief/pipeline/fetcher.py)):** For articles that only came with a short RSS snippet (fewer than **1,200 characters**), the system fetches up to 8 web pages at a time in parallel, strips menus/ads/scripts, and keeps up to **6,000 characters** of clean body paragraphs.
    - Because **Exa** and **The Guardian API** already supply clean text up to **8,000 characters**, they automatically skip redundant scraping.
    - If a publisher blocks scraping (e.g., a paywall returning HTTP `403`), the system gracefully keeps the original headline/snippet instead of failing.
-5. **Cluster Headroom Cap:** Each section passes up to `min(10, max_stories * 2)` top clusters (prioritizing corroborated and freshest stories) into Stage 3 so the AI can choose the best stories without blowing up cost or latency.
-
-> [!NOTE]
-> **Real-World Impact (Dec 22, 2026 Live Run):** Stage 2 compressed **270 raw articles** into **90 candidate clusters**, identifying **29 stories corroborated by 2+ independent outlets** — nearly **3×** the corroboration rate before Gemini Google Search and Exa were added.
+6. **Cluster Headroom Cap:** Each section passes up to `min(10, max_stories * 2)` top clusters (prioritizing corroborated and freshest stories) into Stage 3 so the AI can choose the best stories without blowing up cost or latency.
 
 ---
 
@@ -140,29 +165,28 @@ Asking an AI to read 90 story clusters, stay strictly objective, preserve every 
 ```mermaid
 sequenceDiagram
     participant Runner as Pipeline Orchestrator
-    participant P1 as Pass 1: Fact Extractor (gemini-4-helium)
-    participant Py as Python URL Verifier
-    participant P2 as Pass 2: Chief Strategist (gemini-4-helium)
+    participant P1 as Pass 1: Fact Extractor (LOW thinking)
+    participant Dedup as Cross-Section Dedup + URL Verifier
+    participant P2 as Pass 2: Chief Strategist (MEDIUM thinking)
 
     Runner->>P1: Send Core Batch 1 (Tech, Semis, Cyber)
     Runner->>P1: Send Core Batch 2 (Geopolitics, Macro, Politics)
-    Runner->>P1: Send Dedicated & Frontier Blog Batches
+    Runner->>P1: Send Dedicated and Frontier Blog Batches
     Note over Runner,P1: Podcasts already extracted in Stage 1 (0 extra Pass 1 calls)
-    P1-->>Py: Structured neutral facts + cluster_id (NO URLs generated)
-    Py->>Py: Attach real verified publisher URLs from Stage 2 clusters
-    Py->>P2: Send all verified stories across all 11 domains
+    P1-->>Dedup: Structured neutral facts + cluster_id (NO URLs generated)
+    Dedup->>Dedup: Drop same-event repeats across sections + attach verified URLs
+    Dedup->>P2: Send unique verified stories across all 11 domains
     P2-->>Runner: Executive Snapshot, Cross-Domain Links, Section Bottom Lines, Watchlist
 ```
 
 ### Why Every Design Choice Here Matters
-- **Pass 1 — Neutral Fact Extraction:** Reads up to **8,000 characters** of each cluster's lead article plus **1,400 characters** from up to 2 corroborating outlets. Uses **Structured Outputs (Pydantic)** — essentially a strict digital form — forcing every story to return a neutral headline, concrete facts, 3-paragraph analysis, strategic implication, and impact rating (`HIGH`, `MEDIUM`, `MONITOR`).
-- **Split Core Batches:** Core news is divided into **2 smaller batches** (`AI/Semis/Cyber` and `Geopolitics/Macro/Politics`) so the AI never rushes or gets fatigued near the end of a long response.
-- **Zero-Hallucination URL Guardrail:** The AI is **never allowed to type a URL**. It simply references the `cluster_id` it analyzed, and Python deterministically attaches the real, verified links from Stage 2.
-- **Pass 2 — Cross-Domain Synthesis:** With every domain's verified facts side-by-side, a second AI call acts as a Chief Strategist — connecting dots across topics (for example, linking a semiconductor export rule to cloud capex and cybersecurity risk), writing each section's **Bottom Line**, and populating the **Watchlist**.
-- **Low-Thinking Speed Cap & Failover Chain:** Reasoning effort is capped at `ThinkingLevel.LOW` so Helium stays sharp without overspending tokens or timing out. If a model hits a rate limit, `404`, or `504` timeout, it automatically fails over through `gemini-4-helium` → `gemini-3.8-flash` → `gemini-3.5-flash-lite` and remembers any degraded model in `demoted_models` for the rest of the run so time isn't wasted retrying it.
-
-> [!TIP]
-> **Outcome & Impact:** Higher factual accuracy, zero fabricated links, deeper 8,000-character reading on major stories, and cross-domain insights a human would normally spend an hour assembling.
+- **Pass 1 — Neutral Fact Extraction (`ThinkingLevel.LOW`):** Reads up to **8,000 characters** of each cluster's lead article plus **1,400 characters** from up to 2 corroborating outlets. Uses **Structured Outputs (Pydantic)** — essentially a strict digital form — forcing every story to return a neutral headline, concrete facts, 3-paragraph analysis, strategic implication, and impact rating (`HIGH`, `MEDIUM`, `MONITOR`). `LOW` thinking keeps extraction fast and inexpensive without sacrificing fidelity.
+- **Split Core Batches + Cross-Section Dedup:** Core news is divided into **2 smaller batches** (`AI/Semis/Cyber` and `Geopolitics/Macro/Politics`) so the AI never rushes or gets fatigued. Right after Pass 1 finishes, a deterministic Python deduplication pass compares headlines, key facts, and source URLs across all core and dedicated-topic stories so the same major event (like a single piece of legislation) appears **once** in its single best-fit section instead of repeating across both *Semis* and *Geopolitics*.
+- **Zero-Hallucination URL Guardrail (and How Facts Are Protected):**
+  - The AI is **never allowed to type a URL**. It simply references the `cluster_id` it analyzed, and Python deterministically attaches the real, verified links from Stage 2 — guaranteeing **zero fabricated URLs**.
+  - **What about facts?** That guardrail cannot mathematically *prove* zero factual hallucinations, so factual accuracy is protected by four layered controls: strict source-only Pass 1 prompts, 8,000-character full-text context (fewer gaps to guess across), multi-outlet corroboration, and low temperature (`0.1`) to minimize creative drift.
+- **Pass 2 — Cross-Domain Synthesis (`ThinkingLevel.MEDIUM`):** With every unique verified story side-by-side, a single daily synthesis call runs at **`MEDIUM`** thinking — giving the Chief Strategist pass deeper reasoning headroom to connect dots across domains, write each section's **Bottom Line**, and populate the **Watchlist** for only a few extra cents per day.
+- **Failover Chain:** If a model hits a rate limit, `404`, or `504` timeout, it automatically fails over through `gemini-4-helium` → `gemini-3.8-flash` → `gemini-3.5-flash-lite` and remembers any degraded model in `demoted_models` for the rest of the run so time isn't wasted retrying it.
 
 ---
 
@@ -174,7 +198,7 @@ Once analysis finishes, the brief is saved as structured JSON (`Executive_Daily_
   - Multi-day archive picker and sticky mobile category bar so jumping sections works comfortably with one thumb.
   - **Cross-day Search** (`/` keyboard shortcut) powered by a prebuilt `search_index.json` covering every archived day.
   - **4-Way Filters:** `All`, `High Impact`, `Unread`, and `Saved`.
-  - **Bookmarks & Read Tracking:** Saved directly in your browser's `localStorage` (private to your device, no login or database needed).
+  - **Cloud Sync (Private GitHub Gist):** Bookmarks, read tracking, theme, and text size save locally right away in `localStorage` and can optionally sync across all your devices via one private GitHub Gist — just click **Sync** in the top bar and paste a GitHub token scoped only to `gist`. Your token stays strictly in your browser and talks directly to GitHub (zero backend servers, **\$0** cost).
   - Publication dates on every story and adjustable reading font size.
 - **Executive PDF ([pdf_renderer.py](../src/news_brief/render/pdf_renderer.py)):** Clean print-ready edition built with WeasyPrint, attached to your email as backup and stored as a 30-day downloadable artifact on GitHub.
 - **Morning Email ([email_sender.py](../src/news_brief/delivery/email_sender.py)):** Concise executive digest featuring **Section Bottom Lines** and **Quick-Jump** deep links that open directly to that section on the live website.
@@ -194,13 +218,13 @@ The workflow pushes the updated website and `search_index.json` to the `gh-pages
 
 | Component | Monthly Cost Estimate | Why It's Priced That Way |
 |---|---|---|
-| **GitHub Actions & Pages** | **\$0** | Free tier easily covers ~4–5 minutes/day of cloud runtime and static hosting. |
+| **GitHub Actions, Pages & Gist Sync** | **\$0** | Free tier easily covers ~4–5 minutes/day of cloud runtime, static hosting, and one private Gist. |
 | **RSS Feeds (71) & Guardian API** | **\$0** | Free public feeds and free developer key. |
 | **Gemini Google Search Grounding** | **\$0** | Paid Gemini tier includes **5,000 free grounded searches/month** (brief uses ~270–540/mo). |
 | **Exa News Search API** | **\$0** *(free credits)* | Starter plan includes **\$10/month recurring credits**; ~270 searches/mo × \$0.007 ≈ **~\$1.89/mo** usage. |
-| **`gemini-4-helium` AI Tokens** | **~\$6–\$13 / mo** *(~\$0.20–\$0.43/day)* | Covers podcasts (cached after first read), Pass 1 fact extraction (up to 8,000 chars lead text), and Pass 2 synthesis. |
+| **`gemini-4-helium` AI Tokens** | **~\$7–\$15 / mo** *(~\$0.23–\$0.50/day)* | Covers 7 podcasts + NPR corroboration (cached after first read), Pass 1 (`LOW`, up to 8,000 chars lead text), and Pass 2 (`MEDIUM`). |
 
-- **End-to-end runtime:** ~**4 to 4.5 minutes** from alarm to inbox.
+- **End-to-end runtime:** ~**4 to 5 minutes** from alarm to inbox.
 - **Fault tolerance:** Individual feed timeouts, scraper `403` paywalls, Exa billing/auth errors (circuit breaker), and transient Gemini spikes never crash the whole brief — every layer degrades gracefully.
 
 ---
@@ -216,7 +240,7 @@ The workflow pushes the updated website and `search_index.json` to the `gh-pages
 - **Caching:** Saving the result of expensive work (like analyzing a 45-minute podcast episode) so future runs can reuse the saved answer instantly for free.
 - **Circuit Breaker:** An automatic safety switch that stops calling a broken or out-of-credits external service after a clear failure (such as HTTP `401`/`402`) so the rest of the pipeline keeps running fast.
 - **CI/CD Workflow:** A recipe (here, [daily_brief.yml](../.github/workflows/daily_brief.yml)) telling a cloud service like GitHub Actions what steps to run automatically on a schedule or when code changes.
-- **`localStorage`:** A small notebook built into your web browser that remembers your preferences (text size, read stories, saved bookmarks) privately on your device without needing an account or server database.
+- **`localStorage`:** A small notebook built into your web browser that remembers your preferences (text size, read stories, saved bookmarks) privately on your device — and optionally backs them up to your private GitHub Gist.
 
 ---
 
@@ -225,9 +249,9 @@ The workflow pushes the updated website and `search_index.json` to the `gh-pages
 - **Main control panel (sections, feeds, models, story counts):** [brief_config.yaml](../config/brief_config.yaml)
 - **Morning schedule & secrets wiring:** [daily_brief.yml](../.github/workflows/daily_brief.yml)
 - **Pipeline conductor (runs Stages 1–6 in order):** [runner.py](../src/news_brief/runner.py)
-- **Source connectors (RSS, Guardian, Gemini Search, Exa, Podcasts):** [sources/](../src/news_brief/sources/)
+- **Source connectors (RSS, Guardian, Gemini Search, Exa, Podcasts & Broadcasts):** [sources/](../src/news_brief/sources/)
 - **Dedup, clustering & full-text scraper:** [pipeline/](../src/news_brief/pipeline/)
 - **Two-pass AI analyst & prompts:** [agent/](../src/news_brief/agent/)
-- **Website, PDF & date formatting:** [render/](../src/news_brief/render/)
+- **Website (with Gist sync), PDF & date formatting:** [render/](../src/news_brief/render/)
 - **Email delivery:** [email_sender.py](../src/news_brief/delivery/email_sender.py)
 - **Quality & bias scorecard:** [evaluator.py](../src/news_brief/eval/evaluator.py)

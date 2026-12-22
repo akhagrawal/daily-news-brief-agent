@@ -253,5 +253,20 @@ def test_site_generator_ignores_search_index_json(tmp_path: Path) -> None:
     assert rebuilt and all(entry["brief_date"] == "2026-12-20" for entry in rebuilt)
 
 
+def test_web_template_includes_private_gist_cloud_sync_controls(tmp_path: Path) -> None:
+    site_dir = tmp_path / "site"
+    brief = _demo_brief("2026-12-22")
+    result = SiteGenerator().build_site(brief, site_dir=site_dir)
+    html = result.index_html.read_text(encoding="utf-8")
+
+    assert 'id="syncOpenBtn"' in html
+    assert 'id="syncModal"' in html
+    assert 'id="syncTokenInput"' in html
+    assert "daily_brief_sync.json" in html
+    assert "https://api.github.com" in html
+    assert "strategic_brief_saved_removed_v1" in html
+
+
+
 
 

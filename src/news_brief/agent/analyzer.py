@@ -32,11 +32,95 @@ from news_brief.models import (
     StoryCluster,
 )
 
+from news_brief.pipeline.dedup import _weighted_tokens, normalize_url, story_text_similarity
+
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
 
 _IMPACT_ORDER = {"HIGH": 0, "MEDIUM": 1, "MONITOR": 2}
+
+
+def _deduplicate_extracted_stories(
+    stories: list[ExtractedFactStory],
+    *,
+    cluster_map: dict[str, StoryCluster],
+    domain_cfg_map: dict[str, object],
+    shared_news_ids: set[str],
+    headline_similarity_threshold: float = 0.35,
+    similarity_threshold: float = 0.42,
+) -> list[ExtractedFactStory]:
+    """Drop same-event duplicate stories across core news and dedicated topics before Pass 2.
+
+    Podcasts and first-party lab blogs stay exempt so commentary and official posts are preserved.
+    Dedicated topics win ties over core news so namesake sections keep their matching stories.
+    """
+    exempt: list[ExtractedFactStory] = []
+    candidates: list[tuple[tuple[object, ...], ExtractedFactStory, set[str], str, set[str], str]] = []
+
+    for story in stories:
+        cluster = cluster_map.get(story.cluster_id)
+        if cluster is None:
+            continue
+        cluster_cfg = domain_cfg_map.get(cluster.domain_id)
+        cluster_type = getattr(cluster_cfg, "section_type", "news") if cluster_cfg is not None else "news"
+        if cluster_type in ("first_party_blog", "podcast"):
+            exempt.append(story)
+            continue
+
+        resolved_domain_id = (
+            cluster.domain_id
+            if cluster_type != "news"
+            else (story.domain_id if story.domain_id in shared_news_ids else cluster.domain_id)
+        )
+        resolved_cfg = domain_cfg_map.get(resolved_domain_id)
+        resolved_type = getattr(resolved_cfg, "section_type", "news") if resolved_cfg is not None else "news"
+        urls = {normalize_url(a.url) for a in cluster.articles if a.url}
+        headline = story.neutral_headline
+        headline_tokens = set(_weighted_tokens(headline))
+        sig = f"{headline} {' '.join(story.key_facts[:3])}"
+        sort_key = (
+            0 if resolved_type == "dedicated_topic" else 1,
+            _IMPACT_ORDER.get(story.impact, 3),
+            0 if cluster.is_corroborated else 1,
+            -cluster.independent_outlet_count,
+            headline,
+        )
+        candidates.append((sort_key, story, urls, headline, headline_tokens, sig))
+
+    candidates.sort(key=lambda item: item[0])
+    kept: list[ExtractedFactStory] = []
+    kept_urls: set[str] = set()
+    kept_meta: list[tuple[str, set[str], str]] = []
+    dropped = 0
+
+    for _, story, urls, headline, headline_tokens, sig in candidates:
+        is_dup_url = bool(urls and (urls & kept_urls))
+        is_dup_text = any(
+            story_text_similarity(prev_headline, headline) >= headline_similarity_threshold
+            or (
+                len(headline_tokens & prev_headline_tokens) >= 2
+                and story_text_similarity(prev_sig, sig) >= similarity_threshold
+            )
+            for prev_headline, prev_headline_tokens, prev_sig in kept_meta
+        )
+        if is_dup_url or is_dup_text:
+            dropped += 1
+            logger.debug(
+                "Cross-section dedup dropped duplicate story (%s / %s): %s",
+                story.domain_id,
+                story.cluster_id,
+                headline,
+            )
+            continue
+        kept.append(story)
+        kept_urls.update(urls)
+        kept_meta.append((headline, headline_tokens, sig))
+
+    if dropped:
+        logger.info("Cross-section dedup removed %d duplicate extracted story/stories.", dropped)
+
+    return [*kept, *exempt]
 
 
 def _is_daily_quota_error(err_str: str) -> bool:
@@ -578,10 +662,16 @@ class GeminiBriefAnalyzer:
                     seen_cluster_ids.add(story.cluster_id)
                     extracted_stories.append(story)
 
-        pass1 = Pass1ExtractionOutput(stories=extracted_stories)
+        cluster_map = {c.cluster_id: c for c in clusters}
+        deduped_stories = _deduplicate_extracted_stories(
+            extracted_stories,
+            cluster_map=cluster_map,
+            domain_cfg_map=domain_cfg_map,
+            shared_news_ids=shared_news_ids,
+        )
+        pass1 = Pass1ExtractionOutput(stories=deduped_stories)
 
         # Pass 2: Cross-article strategic synthesis (slim, pre-capped stories without full paragraphs)
-        cluster_map = {c.cluster_id: c for c in clusters}
         resolved_by_domain: dict[str, list[dict[str, object]]] = {}
         for story in pass1.stories:
             cluster = cluster_map.get(story.cluster_id)
@@ -656,7 +746,7 @@ class GeminiBriefAnalyzer:
             system_instruction=PASS2_SYSTEM_PROMPT,
             user_prompt=pass2_prompt,
             schema=Pass2SynthesisOutput,
-            thinking_level="LOW",
+            thinking_level="MEDIUM",
         )
 
         models_used = list(self._used_models) or list(

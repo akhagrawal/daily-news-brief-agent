@@ -95,9 +95,16 @@ def run_daily_brief(
         "Stage 2/6: Deduplicating and clustering %d raw articles...",
         len(raw_articles),
     )
-    isolated_ids = {d.id for d in config.domains if d.section_type != "news"}
+    isolated_ids = {
+        d.id for d in config.domains if d.section_type in ("first_party_blog", "podcast")
+    }
+    preferred_ids = {d.id for d in config.domains if d.section_type == "dedicated_topic"}
     domain_cfg_map = {d.id: d for d in config.domains}
-    clusters = cluster_articles(raw_articles, isolated_domain_ids=isolated_ids)
+    clusters = cluster_articles(
+        raw_articles,
+        isolated_domain_ids=isolated_ids,
+        preferred_domain_ids=preferred_ids,
+    )
     default_cluster_cap = max(6, config.brief.max_stories_per_domain_in_brief * 2)
     capped_clusters = []
     domain_counts: dict[str, int] = {}

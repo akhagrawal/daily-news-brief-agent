@@ -20,7 +20,9 @@ import httpx
 from google import genai
 from google.genai import types
 
-from news_brief.config import DomainConfig
+from pydantic import BaseModel, Field
+
+from news_brief.config import DomainConfig, RSSFeedConfig
 from news_brief.models import PodcastStoryDraft, RawArticle
 
 logger = logging.getLogger(__name__)
@@ -34,6 +36,24 @@ _TIMESTAMP_LINE_RE = re.compile(
 )
 _TRAILER_TITLE_RE = re.compile(r"\btrailer\b", re.IGNORECASE)
 _PODCAST_PROMPT_VERSION = 2
+_CORROBORATION_PROMPT_VERSION = 1
+
+
+class BroadcastBulletinItem(BaseModel):
+    """Single distinct news item extracted from a short broadcast news bulletin."""
+
+    headline: str = Field(
+        description="Concise factual headline for one distinct news item covered in the broadcast."
+    )
+    summary: str = Field(
+        description="1-2 concrete factual sentences naming specific people, organizations, locations, or figures from the broadcast."
+    )
+
+
+class BroadcastBulletinOutput(BaseModel):
+    """Structured headline list extracted from a broadcast bulletin (e.g., NPR News Now)."""
+
+    items: list[BroadcastBulletinItem] = Field(default_factory=list, max_length=8)
 
 
 def _strip_html(text: str) -> str:
@@ -492,10 +512,18 @@ class PodcastRSSSource:
         cleaned: dict[str, dict[str, Any]] = {}
         pruned = False
         for key, entry in raw.items():
-            if not isinstance(entry, dict) or not isinstance(entry.get("story"), dict):
+            if not isinstance(entry, dict):
                 pruned = True
                 continue
-            if entry.get("prompt_version") != _PODCAST_PROMPT_VERSION:
+            is_story_entry = (
+                isinstance(entry.get("story"), dict)
+                and entry.get("prompt_version") == _PODCAST_PROMPT_VERSION
+            )
+            is_corrob_entry = (
+                isinstance(entry.get("items"), list)
+                and entry.get("prompt_version") == _CORROBORATION_PROMPT_VERSION
+            )
+            if not (is_story_entry or is_corrob_entry):
                 pruned = True
                 continue
             cached_dt = _parse_pub_date(str(entry.get("cached_at") or ""))
@@ -921,3 +949,235 @@ class PodcastRSSSource:
             self._save_cache(cache)
 
         return collected[:max_articles]
+
+    def _corroboration_prompt(self, *, show_name: str, episode_title: str) -> str:
+        return (
+            "You are a factual news desk assistant transcribing distinct headline news items "
+            f"from a short broadcast news bulletin ({show_name} — {episode_title}).\n\n"
+            "Instructions:\n"
+            "1. Extract each distinct news story reported in the broadcast (up to 8 items).\n"
+            "2. Skip station IDs, sponsor/underwriting spots, weather tags, and podcast promos.\n"
+            "3. For each item, write:\n"
+            "   - `headline`: concise neutral factual headline naming the key actors and event.\n"
+            "   - `summary`: 1-2 factual sentences with exact people, organizations, locations, and figures mentioned.\n"
+            "4. Do not invent facts or details not stated in the broadcast."
+        )
+
+    def _generate_corroboration_with_retry(
+        self, gclient: Any, contents: Any
+    ) -> BroadcastBulletinOutput | None:
+        base = list(dict.fromkeys([self.model, *self.fallback_models]))
+        candidates = [m for m in base if m not in self._demoted_models] + [
+            m for m in base if m in self._demoted_models
+        ]
+        for idx, candidate in enumerate(candidates):
+            config_kwargs: dict[str, Any] = {
+                "temperature": 0.1,
+                "response_mime_type": "application/json",
+                "response_schema": BroadcastBulletinOutput,
+            }
+            lower_candidate = candidate.lower()
+            if "flash-lite" not in lower_candidate and lower_candidate.startswith(
+                ("gemini-3.", "gemini-4-", "gemini-helium")
+            ):
+                config_kwargs["thinking_config"] = types.ThinkingConfig(
+                    thinking_level=types.ThinkingLevel.LOW
+                )
+            max_attempts = 1 if candidate in self._demoted_models else 2
+            for attempt in range(max_attempts):
+                try:
+                    resp = gclient.models.generate_content(
+                        model=candidate,
+                        contents=contents,
+                        config=types.GenerateContentConfig(**config_kwargs),
+                    )
+                    self._last_used_model = candidate
+                    parsed = getattr(resp, "parsed", None)
+                    if parsed is not None and isinstance(parsed, BroadcastBulletinOutput):
+                        return parsed
+                    raw_text = (getattr(resp, "text", None) or "").strip()
+                    if not raw_text:
+                        return None
+                    return BroadcastBulletinOutput.model_validate_json(raw_text)
+                except Exception as exc:
+                    err_str = str(exc)
+                    lower = err_str.lower()
+                    is_daily = ("429" in err_str or "resource_exhausted" in lower) and (
+                        "perday" in lower or "per day" in lower or "free_tier_requests" in lower
+                    )
+                    is_missing = "404" in err_str or "NOT_FOUND" in err_str.upper()
+                    is_timeout = any(
+                        tok in lower for tok in ("504", "deadline_exceeded", "timed out", "readtimeout")
+                    )
+                    logger.warning(
+                        "Broadcast corroboration Gemini call (%s) attempt %d/%d failed: %s",
+                        candidate,
+                        attempt + 1,
+                        max_attempts,
+                        exc,
+                    )
+                    if is_daily or is_missing:
+                        self._demoted_models.add(candidate)
+                        break
+                    if is_timeout and idx + 1 < len(candidates):
+                        break
+                    if attempt + 1 < max_attempts and self.retry_wait_seconds > 0:
+                        time.sleep(self.retry_wait_seconds)
+        return None
+
+    def fetch_corroboration_items(
+        self,
+        feeds: Sequence[RSSFeedConfig],
+        *,
+        lookback_hours: int = 24,
+    ) -> list[RawArticle]:
+        """Extract headline items from short broadcast news bulletins for cross-outlet corroboration."""
+        if not feeds:
+            return []
+        gclient = self._get_genai_client()
+        if gclient is None:
+            return []
+
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=max(1, lookback_hours))
+        cache, cache_dirty = self._load_cache()
+        collected: list[RawArticle] = []
+
+        for feed_cfg in feeds:
+            xml_bytes = self._fetch_feed_head_bytes(feed_cfg.url)
+            if not xml_bytes:
+                continue
+            episodes = _extract_podcast_items(xml_bytes)
+            target_ep: dict[str, Any] | None = None
+            for ep in episodes:
+                title = (ep.get("title") or "").strip()
+                if not title or _TRAILER_TITLE_RE.search(title):
+                    continue
+                pub_dt = ep.get("published_at")
+                if pub_dt is not None and pub_dt < cutoff:
+                    continue
+                target_ep = ep
+                break
+
+            if target_ep is None:
+                continue
+
+            ep_title = (target_ep.get("title") or "").strip()
+            ep_guid = (target_ep.get("guid") or target_ep.get("link") or ep_title).strip()
+            ep_url = (target_ep.get("link") or feed_cfg.url).strip()
+            pub_dt = target_ep.get("published_at")
+            cache_key = f"{feed_cfg.name} (Corroboration)::{ep_guid}"
+
+            bulletin: BroadcastBulletinOutput | None = None
+            cached_entry = cache.get(cache_key)
+            if (
+                isinstance(cached_entry, dict)
+                and cached_entry.get("prompt_version") == _CORROBORATION_PROMPT_VERSION
+                and isinstance(cached_entry.get("items"), list)
+            ):
+                try:
+                    bulletin = BroadcastBulletinOutput.model_validate({"items": cached_entry["items"]})
+                    logger.info(
+                        "Broadcast corroboration '%s': %d headline item(s) [cache hit, 0 Gemini calls]",
+                        feed_cfg.name,
+                        len(bulletin.items),
+                    )
+                except Exception:
+                    bulletin = None
+
+            if bulletin is None:
+                prompt = self._corroboration_prompt(show_name=feed_cfg.name, episode_title=ep_title)
+                transcript_url = (target_ep.get("transcript_url") or "").strip()
+                if transcript_url:
+                    tr_text = self._fetch_transcript(
+                        transcript_url, target_ep.get("transcript_type") or ""
+                    )
+                    if tr_text:
+                        cleaned_tr = _clean_srt_or_vtt(tr_text)
+                        if len(cleaned_tr) >= 120:
+                            bulletin = self._generate_corroboration_with_retry(
+                                gclient, f"{prompt}\n\nTRANSCRIPT:\n{cleaned_tr[:40_000]}"
+                            )
+
+                enc_url = (target_ep.get("enclosure_url") or "").strip()
+                if bulletin is None and enc_url:
+                    mime = (target_ep.get("enclosure_type") or "audio/mpeg").split(";")[0].strip().lower()
+                    if not mime.startswith("audio/"):
+                        mime = "audio/mpeg"
+                    ext = ".m4a" if "mp4" in mime or "m4a" in mime else ".mp3"
+                    uploaded_name: str | None = None
+                    try:
+                        with tempfile.TemporaryDirectory() as tmpdir:
+                            tmp_path = Path(tmpdir) / f"bulletin{ext}"
+                            if self._download_audio_to_file(enc_url, tmp_path):
+                                uploaded = gclient.files.upload(
+                                    file=str(tmp_path),
+                                    config=types.UploadFileConfig(mime_type=mime),
+                                )
+                                uploaded_name = getattr(uploaded, "name", None)
+                                deadline = time.monotonic() + 45.0
+                                while uploaded_name:
+                                    state = getattr(getattr(uploaded, "state", None), "name", "ACTIVE")
+                                    if state == "ACTIVE":
+                                        break
+                                    if state == "FAILED":
+                                        raise RuntimeError(f"Gemini File API processing FAILED for {uploaded_name}")
+                                    if time.monotonic() >= deadline:
+                                        raise TimeoutError(f"Gemini File API processing timed out for {uploaded_name}")
+                                    if self.poll_interval_seconds > 0:
+                                        time.sleep(self.poll_interval_seconds)
+                                    uploaded = gclient.files.get(name=uploaded_name)
+                                bulletin = self._generate_corroboration_with_retry(gclient, [prompt, uploaded])
+                    except Exception as exc:
+                        logger.warning(
+                            "Broadcast corroboration audio extraction failed for '%s': %s",
+                            feed_cfg.name,
+                            exc,
+                        )
+                    finally:
+                        if uploaded_name:
+                            try:
+                                gclient.files.delete(name=uploaded_name)
+                            except Exception as exc:
+                                logger.debug("Cleanup of Gemini file %s skipped: %s", uploaded_name, exc)
+
+                if bulletin is not None and bulletin.items:
+                    cache[cache_key] = {
+                        "cached_at": datetime.now(timezone.utc).isoformat(),
+                        "prompt_version": _CORROBORATION_PROMPT_VERSION,
+                        "model": self._last_used_model,
+                        "items": [it.model_dump() for it in bulletin.items],
+                    }
+                    cache_dirty = True
+                    logger.info(
+                        "Broadcast corroboration '%s': extracted %d headline item(s) via %s.",
+                        feed_cfg.name,
+                        len(bulletin.items),
+                        self._last_used_model,
+                    )
+
+            if bulletin is None:
+                continue
+
+            for item in bulletin.items:
+                headline = item.headline.strip()
+                summary = item.summary.strip()
+                if not headline:
+                    continue
+                collected.append(
+                    RawArticle(
+                        title=headline,
+                        description=summary,
+                        content=summary,
+                        url=ep_url,
+                        source_name=feed_cfg.name,
+                        published_at=pub_dt,
+                        domain_id="__corroboration__",
+                        domain_name="Broadcast Corroboration",
+                        provider="broadcast_corroboration",
+                    )
+                )
+
+        if cache_dirty:
+            self._save_cache(cache)
+
+        return collected

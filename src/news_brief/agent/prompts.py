@@ -46,6 +46,8 @@ strategic relevance to a leading technology company.
 7. NO FABRICATION: Never invent statistics, quotes, dates, or entities not grounded in the input. \
 If an article snippet is short, unpack the verified mechanics, structural context, and decision implications \
 cleanly without inventing unstated figures.
+8. NO DUPLICATE EVENTS: Never emit two separate stories about the same underlying event, \
+legislation, deal, or incident — pick only the single strongest, best-sourced cluster.
 """
 
 PASS1_DEDICATED_SYSTEM_PROMPT = """\

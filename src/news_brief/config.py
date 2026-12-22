@@ -84,6 +84,7 @@ class SourcesConfig(BaseModel):
     enable_exa: bool = True
     exa_max_articles_per_domain: int = 6
     enable_guardian_api: bool = True
+    corroboration_podcasts: list[RSSFeedConfig] = Field(default_factory=list)
 
 
 class BriefConfig(BaseModel):

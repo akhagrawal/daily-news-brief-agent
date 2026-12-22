@@ -203,3 +203,102 @@ def test_cluster_articles_isolates_dedicated_and_first_party_domains() -> None:
     assert panw_cluster.independent_outlet_count == 1
     assert panw_cluster.is_corroborated is False
 
+
+def test_cluster_articles_preferred_domains_and_broadcast_corroboration() -> None:
+    articles = [
+        # Same real-world story appears in core cyber AND dedicated PANW -> merges into PANW
+        RawArticle(
+            title="Palo Alto Networks Patches Critical PAN-OS 11.2 Auth Bypass CVE-2026-9910",
+            description="CISA ordered federal agencies to patch PAN-OS firewalls within 72 hours.",
+            url="https://www.bleepingcomputer.com/news/security/pan-os-cve-2026-9910/",
+            source_name="BleepingComputer",
+            domain_id="cybersecurity_enterprise",
+            domain_name="Cybersecurity & Enterprise Software",
+            provider="rss",
+        ),
+        RawArticle(
+            title="PAN-OS 11.2 Auth Bypass CVE-2026-9910 Fixed by Palo Alto Networks",
+            description="Palo Alto Networks issued emergency updates for PAN-OS CVE-2026-9910.",
+            url="https://security.paloaltonetworks.com/CVE-2026-9910",
+            source_name="Palo Alto Networks Security Advisories",
+            domain_id="palo_alto_networks_news",
+            domain_name="Palo Alto Networks News",
+            provider="rss",
+        ),
+        # Single-source AP story that should get corroborated by NPR News Now bulletin
+        RawArticle(
+            title="Senate Approves $890 Billion Defense Authorization Bill 74-22",
+            description="Lawmakers cleared the annual defense package with funding for missile defenses.",
+            url="https://apnews.com/article/senate-defense-890b",
+            source_name="Associated Press",
+            domain_id="us_international_politics",
+            domain_name="US & International Politics",
+            provider="exa",
+        ),
+        # Single-source NPR print article must NOT self-corroborate with NPR News Now
+        RawArticle(
+            title="Federal Reserve Holds Benchmark Rate Steady at 4.00 Percent",
+            description="Chair warned inflation progress slowed in Q4 services readings.",
+            url="https://www.npr.org/2026/12/22/fed-rate-hold",
+            source_name="NPR Business",
+            domain_id="macro_markets_ma",
+            domain_name="Macroeconomics, Markets & M&A",
+            provider="rss",
+        ),
+        # Broadcast corroboration items
+        RawArticle(
+            title="Senate Passes $890 Billion Defense Authorization Bill 74-22",
+            description="The defense authorization package clears the Senate with missile defense funds.",
+            url="https://www.npr.org/podcasts/500005/npr-news-now",
+            source_name="NPR News Now",
+            domain_id="__corroboration__",
+            domain_name="Broadcast Corroboration",
+            provider="broadcast_corroboration",
+        ),
+        RawArticle(
+            title="Federal Reserve Holds Benchmark Rate Steady at 4.00 Percent",
+            description="NPR News Now reports Chair warned inflation slowed in Q4 services.",
+            url="https://www.npr.org/podcasts/500005/npr-news-now",
+            source_name="NPR News Now",
+            domain_id="__corroboration__",
+            domain_name="Broadcast Corroboration",
+            provider="broadcast_corroboration",
+        ),
+        RawArticle(
+            title="Unmatched Local Weather Update in Midwest",
+            description="Heavy snow expected across Minneapolis overnight.",
+            url="https://www.npr.org/podcasts/500005/npr-news-now",
+            source_name="NPR News Now",
+            domain_id="__corroboration__",
+            domain_name="Broadcast Corroboration",
+            provider="broadcast_corroboration",
+        ),
+    ]
+
+    clusters = cluster_articles(
+        articles,
+        isolated_domain_ids={"frontier_labs_tech_blogs", "news_podcasts"},
+        preferred_domain_ids={"palo_alto_networks_news"},
+    )
+
+    # Unmatched broadcast item must NOT create a standalone cluster
+    assert all(c.domain_id != "__corroboration__" for c in clusters)
+    assert len(clusters) == 3
+
+    # Preferred dedicated topic wins merged PANW cluster (no repeat in cybersecurity_enterprise)
+    assert all(c.domain_id != "cybersecurity_enterprise" for c in clusters)
+    panw = next(c for c in clusters if c.domain_id == "palo_alto_networks_news")
+    assert panw.is_corroborated is True
+    assert len(panw.articles) == 2
+
+    # Defense bill gets corroborated by NPR News Now
+    defense = next(c for c in clusters if c.domain_id == "us_international_politics")
+    assert defense.is_corroborated is True
+    assert "NPR News Now" in defense.source_names
+
+    # NPR print story does NOT self-corroborate with NPR News Now
+    fed = next(c for c in clusters if c.domain_id == "macro_markets_ma")
+    assert fed.is_corroborated is False
+    assert fed.independent_outlet_count == 1
+
+

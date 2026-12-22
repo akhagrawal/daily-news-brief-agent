@@ -585,10 +585,13 @@ def test_gemini_analyzer_retries_503_with_backoff_and_falls_back_to_38_flash() -
         "gemini-3.8-flash",
         "gemini-3.8-flash",
     ]
+    assert len(thinking_configs) == 5
     assert all(
         cfg is not None and cfg.thinking_level == types.ThinkingLevel.LOW
-        for _, cfg in thinking_configs
+        for _, cfg in thinking_configs[:-1]
     )
+    assert thinking_configs[-1][1] is not None
+    assert thinking_configs[-1][1].thinking_level == types.ThinkingLevel.MEDIUM
     assert brief.metadata.models_used == ["gemini-3.8-flash"]
 
 
@@ -1033,6 +1036,186 @@ def test_pass1_prompt_defers_to_per_domain_max_stories() -> None:
         max_per_domain=6,
     )
     assert "Return between 2 and 6 highest-impact stories per domain." in prompt_no_domains
+
+
+def test_cross_section_dedup_and_pass2_medium_thinking() -> None:
+    from unittest.mock import patch
+
+    from news_brief.agent.analyzer import GeminiBriefAnalyzer, _deduplicate_extracted_stories
+    from news_brief.models import (
+        DomainTakeaway,
+        ExtractedFactStory,
+        Pass1ExtractionOutput,
+        Pass2SynthesisOutput,
+        RawArticle,
+        StoryCluster,
+    )
+
+    config = load_brief_config()
+    domain_cfg_map = {d.id: d for d in config.domains}
+    shared_news_ids = {d.id for d in config.domains if d.section_type == "news"}
+
+    c_semi = StoryCluster(
+        cluster_id="semiconductors_supply_chain_01",
+        domain_id="semiconductors_supply_chain",
+        domain_name="Semiconductors & Global Supply Chains",
+        canonical_title="U.S. House Passes MATCH Act Export Curbs 331-0",
+        articles=[
+            RawArticle(
+                title="U.S. House Passes MATCH Act Export Curbs 331-0",
+                url="https://reuters.com/match-act-chip-curbs",
+                source_name="Reuters",
+                domain_id="semiconductors_supply_chain",
+                domain_name="Semiconductors & Global Supply Chains",
+                provider="rss",
+            )
+        ],
+    )
+    c_geo = StoryCluster(
+        cluster_id="geopolitics_trade_regulation_01",
+        domain_id="geopolitics_trade_regulation",
+        domain_name="Geopolitics, Trade & Tech Regulation",
+        canonical_title="U.S. Congress Passes MATCH Act Export Controls 331-0",
+        articles=[
+            RawArticle(
+                title="U.S. Congress Passes MATCH Act Export Controls 331-0",
+                url="https://ft.com/match-act-export-controls",
+                source_name="Financial Times",
+                domain_id="geopolitics_trade_regulation",
+                domain_name="Geopolitics, Trade & Tech Regulation",
+                provider="rss",
+            )
+        ],
+    )
+    c_pod = StoryCluster(
+        cluster_id="news_podcasts_01",
+        domain_id="news_podcasts",
+        domain_name="News Podcasts",
+        canonical_title="Pivot Breaks Down MATCH Act Export Curbs 331-0",
+        articles=[
+            RawArticle(
+                title="Pivot Breaks Down MATCH Act Export Curbs 331-0",
+                url="https://example.com/pivot-match-act",
+                source_name="Pivot",
+                domain_id="news_podcasts",
+                domain_name="News Podcasts",
+                provider="podcast",
+            )
+        ],
+    )
+
+    s_semi = ExtractedFactStory(
+        cluster_id=c_semi.cluster_id,
+        domain_id=c_semi.domain_id,
+        neutral_headline="U.S. House Passes MATCH Act Export Curbs 331-0; ASML Warns",
+        key_facts=[
+            "House passed MATCH Act 331-0 tightening lithography export controls.",
+            "ASML warned of multi-quarter tool shipment delays.",
+        ],
+        detailed_analysis=["P1.", "P2.", "P3."],
+        strategic_implication="Review foundry exposure.",
+        impact="HIGH",
+    )
+    s_geo = ExtractedFactStory(
+        cluster_id=c_geo.cluster_id,
+        domain_id=c_geo.domain_id,
+        neutral_headline="U.S. Congress Passes MATCH Act Export Controls 331-0",
+        key_facts=[
+            "House passed MATCH Act 331-0 tightening lithography export controls.",
+            "EU and ASML objected to extraterritorial export control reach.",
+        ],
+        detailed_analysis=["P1.", "P2.", "P3."],
+        strategic_implication="Assess cross-border licensing compliance.",
+        impact="HIGH",
+    )
+    s_pod = ExtractedFactStory(
+        cluster_id=c_pod.cluster_id,
+        domain_id=c_pod.domain_id,
+        neutral_headline="Pivot Hosts Debate MATCH Act Export Curbs 331-0",
+        key_facts=[
+            "Kara Swisher and Scott Galloway debated MATCH Act 331-0 vote.",
+            "Hosts weighed semiconductor supply-chain risk against national security.",
+        ],
+        detailed_analysis=["P1.", "P2.", "P3."],
+        strategic_implication="Note market sentiment shift.",
+        impact="MEDIUM",
+    )
+
+    deduped = _deduplicate_extracted_stories(
+        [s_semi, s_geo, s_pod],
+        cluster_map={c_semi.cluster_id: c_semi, c_geo.cluster_id: c_geo, c_pod.cluster_id: c_pod},
+        domain_cfg_map=domain_cfg_map,
+        shared_news_ids=shared_news_ids,
+    )
+    kept_ids = {s.cluster_id for s in deduped}
+    assert len(kept_ids) == 2
+    assert c_pod.cluster_id in kept_ids  # podcast stays exempt
+    assert (c_semi.cluster_id in kept_ids) ^ (c_geo.cluster_id in kept_ids)
+
+    # Verify Pass 1 stays at LOW while Pass 2 runs at MEDIUM thinking
+    thinking_calls: list[tuple[str, str]] = []
+
+    def fake_call_structured(self, *, model, system_instruction, user_prompt, schema, thinking_level="LOW"):
+        thinking_calls.append((schema.__name__, thinking_level))
+        if schema is Pass1ExtractionOutput:
+            return Pass1ExtractionOutput(stories=[s_semi, s_geo])
+        return Pass2SynthesisOutput(
+            executive_snapshot=[
+                "House passed MATCH Act export controls 331-0.",
+                "Cross-section dedup collapsed duplicate coverage into one card.",
+                "Pass 2 synthesis ran at MEDIUM thinking level.",
+            ],
+            domain_takeaways=[
+                DomainTakeaway(domain_id=s_geo.domain_id, bottom_line="Bottom line.")
+            ],
+            cross_domain_connections=[
+                CrossDomainConnection(
+                    title="Export Control Spillover",
+                    connected_domains=[
+                        "Geopolitics, Trade & Tech Regulation",
+                        "Semiconductors & Supply Chain",
+                    ],
+                    linked_headlines=[s_geo.neutral_headline, s_pod.neutral_headline],
+                    synthesis="Lithography export rules affect allied equipment suppliers.",
+                    strategist_takeaway="Audit export licensing exposure across suppliers.",
+                    time_horizon="IMMEDIATE (0-3M)",
+                )
+            ],
+            watchlist=[
+                WatchlistItem(
+                    catalyst="MATCH Act Senate Vote",
+                    domain="Geopolitics, Trade & Tech Regulation",
+                    expected_window="30 days",
+                    strategic_trigger="Re-baseline tool shipment assumptions.",
+                ),
+                WatchlistItem(
+                    catalyst="ASML Export License Guidance",
+                    domain="Semiconductors & Supply Chain",
+                    expected_window="Next earnings",
+                    strategic_trigger="Check backlog timing disclosures.",
+                ),
+            ],
+        )
+
+    analyzer = GeminiBriefAnalyzer(
+        api_key="test-key",
+        fact_model="gemini-4-helium",
+        synthesis_model="gemini-4-helium",
+        client=object(),  # type: ignore[arg-type]
+    )
+    with patch.object(GeminiBriefAnalyzer, "_call_structured", new=fake_call_structured):
+        brief = analyzer.analyze(
+            config=config,
+            clusters=[c_semi, c_geo],
+            total_articles_ingested=2,
+            sources_used=["Curated RSS Feeds"],
+            mode="live",
+        )
+
+    assert ("Pass1ExtractionOutput", "LOW") in thinking_calls
+    assert ("Pass2SynthesisOutput", "MEDIUM") in thinking_calls
+    assert brief.metadata.total_stories_published == 1
+
 
 
 

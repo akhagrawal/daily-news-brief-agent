@@ -266,4 +266,21 @@ def ingest_articles(
         )
         all_articles.extend(domain_articles)
 
+    if config.sources.corroboration_podcasts and gemini_api_key:
+        try:
+            corrob_items = podcast_source.fetch_corroboration_items(
+                config.sources.corroboration_podcasts,
+                lookback_hours=config.brief.lookback_hours,
+            )
+            if corrob_items:
+                all_articles.extend(corrob_items)
+                providers_used.add("Broadcast News Corroboration")
+                logger.info(
+                    "Broadcast corroboration: extracted %d headline item(s) across %d feed(s).",
+                    len(corrob_items),
+                    len(config.sources.corroboration_podcasts),
+                )
+        except Exception as exc:
+            logger.warning("Broadcast corroboration fetch failed: %s", exc)
+
     return all_articles, sorted(providers_used)

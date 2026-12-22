@@ -100,7 +100,6 @@ _OUTLET_FAMILIES = (
     "cnbc",
     "bloomberg",
     "bbc",
-    "npr news now",
     "npr",
     "the guardian",
     "financial times",

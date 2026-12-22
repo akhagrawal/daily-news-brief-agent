@@ -49,6 +49,9 @@ sources:
   enable_exa: true
   exa_max_articles_per_domain: 6
   enable_guardian_api: true
+  corroboration_podcasts:
+    - name: "NPR News Now"
+      url: "https://feeds.npr.org/500005/podcast.xml"
 
 domains:
   - id: "ai_cloud_compute"
@@ -304,7 +307,7 @@ domains:
     short_label: "Podcasts"
     section_type: "podcast"
     lookback_hours: 72
-    max_stories: 6
+    max_stories: 7
     newsapi_query: ""
     gdelt_query: ""
     guardian_sections: []
@@ -319,5 +322,7 @@ domains:
         url: "https://feeds.simplecast.com/Sl5CSM3S"
       - name: "Mehdi Unfiltered"
         url: "https://feeds.libsyn.com/606295/rss"
-      - name: "NPR News Now"
-        url: "https://feeds.npr.org/500005/podcast.xml"
+      - name: "Pivot"
+        url: "https://feeds.megaphone.fm/pivot"
+      - name: "Andrew Yang Podcast"
+        url: "https://rss.amperwave.net/v2/feed/audacynetwork/yang-speaks"

@@ -114,15 +114,17 @@ def test_demo_source_covers_all_configured_domains_and_isolates_first_party_blog
 
     podcasts_domain = next(d for d in config.domains if d.id == "news_podcasts")
     assert podcasts_domain.section_type == "podcast"
-    assert podcasts_domain.max_stories == 6
+    assert podcasts_domain.max_stories == 7
     assert {f.name for f in podcasts_domain.rss_feeds} == {
         "Breaking Points",
         "Tech Brew Ride Home",
         "The a16z Show",
         "The Daily (NYT)",
         "Mehdi Unfiltered",
-        "NPR News Now",
+        "Pivot",
+        "Andrew Yang Podcast",
     }
+    assert {f.name for f in config.sources.corroboration_podcasts} == {"NPR News Now"}
 
     for domain in config.domains:
         if domain.section_type == "news":
@@ -803,9 +805,9 @@ def test_load_brief_config_sets_selective_max_stories_overrides() -> None:
         "cybersecurity_enterprise",
         "macro_markets_ma",
         "nyc_news",
-        "news_podcasts",
     ):
         assert by_id[domain_id] == 6, domain_id
+    assert by_id["news_podcasts"] == 7
     for domain_id in (
         "semiconductors_supply_chain",
         "frontier_labs_tech_blogs",
@@ -1690,6 +1692,107 @@ def test_config_and_ingest_wire_gemini_search_and_exa_replacing_gdelt() -> None:
         assert mock_exa.call_count == 0
         assert prov_no_exa == ["Gemini Google Search"]
         assert [a.provider for a in arts_no_exa] == ["gemini_search"]
+
+
+def test_podcast_corroboration_items_extracts_and_caches_bulletin(tmp_path: object) -> None:
+    from datetime import datetime, timedelta, timezone
+    from email.utils import format_datetime
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from news_brief.sources.podcast import (
+        BroadcastBulletinItem,
+        BroadcastBulletinOutput,
+        PodcastRSSSource,
+    )
+
+    now = datetime.now(timezone.utc)
+    pub = format_datetime(now - timedelta(hours=1))
+    rss_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<rss version="2.0"><channel>'
+        "<title>NPR News Now</title>"
+        "<link>https://www.npr.org/podcasts/500005/npr-news-now</link>"
+        "<item><title>2pm ET, December 22 | The latest headlines from NPR</title>"
+        "<guid>npr-guid-2pm</guid>"
+        f"<pubDate>{pub}</pubDate>"
+        "<description>Latest headlines from NPR.</description>"
+        '<enclosure url="https://cdn.example.com/npr-2pm.mp3" type="audio/mpeg" length="12" />'
+        "</item></channel></rss>"
+    ).encode("utf-8")
+
+    downloads = 0
+    uploads = 0
+    gen_calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal downloads
+        if str(request.url).endswith("podcast.xml"):
+            return httpx.Response(200, content=rss_xml)
+        if str(request.url).endswith("npr-2pm.mp3"):
+            downloads += 1
+            return httpx.Response(200, content=b"ID3-fake-mp3", headers={"content-length": "12"})
+        raise AssertionError(f"Unexpected HTTP call: {request.url}")
+
+    bulletin = BroadcastBulletinOutput(
+        items=[
+            BroadcastBulletinItem(
+                headline="Senate Approves $890B Defense Authorization Bill",
+                summary="Lawmakers passed the annual defense authorization package 74-22 with missile defense funds.",
+            ),
+            BroadcastBulletinItem(
+                headline="Federal Reserve Signals Slower Rate-Cut Path",
+                summary="Policymakers cited persistent services inflation in latest remarks.",
+            ),
+        ]
+    )
+
+    class _FakeFiles:
+        def upload(self, *, file: str, config: object) -> SimpleNamespace:
+            nonlocal uploads
+            uploads += 1
+            return SimpleNamespace(name=f"files/npr-{uploads}", state=SimpleNamespace(name="ACTIVE"))
+
+        def get(self, *, name: str) -> SimpleNamespace:
+            return SimpleNamespace(name=name, state=SimpleNamespace(name="ACTIVE"))
+
+        def delete(self, *, name: str) -> None:
+            pass
+
+    class _FakeModels:
+        def generate_content(self, *, model: str, contents: object, config: object) -> SimpleNamespace:
+            nonlocal gen_calls
+            gen_calls += 1
+            return SimpleNamespace(parsed=bulletin, text=bulletin.model_dump_json())
+
+    cache_file = Path(str(tmp_path)) / "podcast_cache.json"
+    feeds = [RSSFeedConfig(name="NPR News Now", url="https://feeds.example.com/podcast.xml")]
+    source = PodcastRSSSource(
+        gemini_api_key="test-key",
+        model="gemini-4-helium",
+        cache_path=cache_file,
+        poll_interval_seconds=0.0,
+        retry_wait_seconds=0.0,
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        genai_client=SimpleNamespace(files=_FakeFiles(), models=_FakeModels()),
+    )
+
+    first = source.fetch_corroboration_items(feeds, lookback_hours=24)
+    assert len(first) == 2
+    assert all(a.provider == "broadcast_corroboration" for a in first)
+    assert all(a.source_name == "NPR News Now" for a in first)
+    assert all(a.domain_id == "__corroboration__" for a in first)
+    assert (downloads, uploads, gen_calls) == (1, 1, 1)
+
+    # Second call hits cache with 0 downloads/uploads/Gemini calls
+    second = source.fetch_corroboration_items(feeds, lookback_hours=24)
+    assert len(second) == 2
+    assert (downloads, uploads, gen_calls) == (1, 1, 1)
+
+    # Without API key returns [] gracefully
+    no_key_source = PodcastRSSSource(gemini_api_key=None, client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert no_key_source.fetch_corroboration_items(feeds, lookback_hours=24) == []
+
 
 
 

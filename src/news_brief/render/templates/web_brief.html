@@ -1159,6 +1159,100 @@
       color: var(--ink-muted);
     }
 
+    .sync-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--border);
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .sync-dot.is-connected { background: #16a34a; }
+    .sync-dot.is-syncing { background: #d97706; }
+    .sync-dot.is-error { background: #dc2626; }
+
+    .sync-modal-body {
+      padding: 16px 18px 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      font-size: 13.5px;
+      line-height: 1.5;
+      color: var(--ink-body);
+    }
+
+    .sync-modal-title {
+      font-family: "Newsreader", Georgia, serif;
+      font-size: 19px;
+      font-weight: 600;
+      color: var(--ink);
+      margin: 0;
+    }
+
+    .sync-steps {
+      margin: 0;
+      padding-left: 18px;
+      font-size: 12.75px;
+      color: var(--ink-muted);
+    }
+
+    .sync-field-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink);
+      margin-bottom: 4px;
+    }
+
+    .sync-input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 8px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--ink);
+      font-size: 13px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .sync-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 2px;
+    }
+
+    .sync-btn {
+      padding: 7px 12px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      color: var(--ink);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .sync-btn-primary {
+      background: var(--accent, var(--ink));
+      color: #fff;
+      border-color: transparent;
+    }
+
+    .sync-btn-danger {
+      color: #b91c1c;
+    }
+
+    .sync-status-line {
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin: 0;
+      min-height: 18px;
+    }
+
     .search-results {
       overflow-y: auto;
       padding: 8px;
@@ -1368,6 +1462,20 @@
           </svg>
           <span>Search</span>
           <kbd class="search-kbd">/</kbd>
+        </button>
+
+        <button
+          type="button"
+          class="search-trigger-btn"
+          id="syncOpenBtn"
+          aria-label="Cloud sync settings"
+          title="Sync bookmarks and read state across devices"
+        >
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"></path>
+          </svg>
+          <span>Sync</span>
+          <span class="sync-dot" id="syncStatusDot" aria-hidden="true"></span>
         </button>
 
         <div class="segmented" role="group" aria-label="Reading depth">
@@ -1693,6 +1801,48 @@
     </div>
   </div>
 
+  <!-- Private GitHub Gist Cloud Sync Modal -->
+  <div
+    class="search-modal-backdrop"
+    id="syncModal"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Cloud sync settings"
+    hidden
+  >
+    <div class="search-modal">
+      <div class="search-input-row" style="justify-content: space-between;">
+        <h2 class="sync-modal-title">Cloud Sync (Private GitHub Gist)</h2>
+        <button type="button" class="search-close-btn" id="syncCloseBtn">Esc</button>
+      </div>
+      <div class="sync-modal-body">
+        <p style="margin: 0;">
+          Sync your saved bookmarks, read stories, theme, and text size across your phone, tablet, and laptop using one private Gist in your GitHub account.
+          Your token stays strictly in this browser and is only sent directly to GitHub.
+        </p>
+        <ol class="sync-steps">
+          <li>Go to <strong>GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic)</strong>.</li>
+          <li>Create a token checking <strong>only</strong> the <code>gist</code> scope.</li>
+          <li>Paste it below and tap <strong>Connect &amp; Sync</strong> (repeat once on each device — your Gist is auto-detected).</li>
+        </ol>
+        <div>
+          <label class="sync-field-label" for="syncTokenInput">GitHub Personal Access Token (<code>gist</code> scope)</label>
+          <input type="password" id="syncTokenInput" class="sync-input" placeholder="ghp_..." autocomplete="off" spellcheck="false" />
+        </div>
+        <div>
+          <label class="sync-field-label" for="syncGistIdInput">Private Gist ID (optional — auto-created/detected)</label>
+          <input type="text" id="syncGistIdInput" class="sync-input" placeholder="Leave blank to auto-detect" autocomplete="off" spellcheck="false" />
+        </div>
+        <div class="sync-actions">
+          <button type="button" class="sync-btn sync-btn-primary" id="syncSaveBtn">Connect &amp; Sync</button>
+          <button type="button" class="sync-btn" id="syncNowBtn">Sync Now</button>
+          <button type="button" class="sync-btn sync-btn-danger" id="syncDisconnectBtn">Disconnect</button>
+        </div>
+        <p class="sync-status-line" id="syncStatusText">Not connected (stored on this device only).</p>
+      </div>
+    </div>
+  </div>
+
   <script>
     (function () {
       const root = document.documentElement;
@@ -1703,6 +1853,10 @@
       const briefsPrefix = mainEl && typeof mainEl.dataset.briefsPrefix === "string" ? mainEl.dataset.briefsPrefix : "briefs/";
       const readStorageKey = "strategic_brief_read_" + briefDate;
       const savedStorageKey = "strategic_brief_saved_v1";
+      const savedRemovedStorageKey = "strategic_brief_saved_removed_v1";
+      const prefsUpdatedKey = "strategic_brief_prefs_updated_at";
+      let scheduleCloudSync = function () {};
+      let applyingRemoteSync = false;
 
       // 0. Sync sticky header height into --topbar-height for accurate anchor jumps & scroll-spy
       const topbarEl = document.getElementById("topbar");
@@ -1826,33 +1980,45 @@
 
       // 2. Theme switcher (Paper / Sepia / Night)
       const themeBtns = document.querySelectorAll("[data-set-theme]");
-      function applyTheme(theme) {
+      function applyTheme(theme, fromUser) {
         root.setAttribute("data-theme", theme);
         themeBtns.forEach((btn) => {
           btn.setAttribute("aria-pressed", String(btn.dataset.setTheme === theme));
         });
-        try { localStorage.setItem("strategic_brief_theme", theme); } catch (_) {}
+        try {
+          localStorage.setItem("strategic_brief_theme", theme);
+          if (fromUser && !applyingRemoteSync) {
+            localStorage.setItem(prefsUpdatedKey, new Date().toISOString());
+            scheduleCloudSync();
+          }
+        } catch (_) {}
       }
-      themeBtns.forEach((btn) => btn.addEventListener("click", () => applyTheme(btn.dataset.setTheme)));
+      themeBtns.forEach((btn) => btn.addEventListener("click", () => applyTheme(btn.dataset.setTheme, true)));
       try {
         const savedTheme = localStorage.getItem("strategic_brief_theme");
-        if (savedTheme) applyTheme(savedTheme);
+        if (savedTheme) applyTheme(savedTheme, false);
       } catch (_) {}
 
       // 3. Font size switcher (S / M / L)
       const sizeBtns = document.querySelectorAll("[data-set-size]");
-      function applySize(size) {
+      function applySize(size, fromUser) {
         root.setAttribute("data-size", size);
         sizeBtns.forEach((btn) => {
           btn.setAttribute("aria-pressed", String(btn.dataset.setSize === size));
         });
-        try { localStorage.setItem("strategic_brief_size", size); } catch (_) {}
+        try {
+          localStorage.setItem("strategic_brief_size", size);
+          if (fromUser && !applyingRemoteSync) {
+            localStorage.setItem(prefsUpdatedKey, new Date().toISOString());
+            scheduleCloudSync();
+          }
+        } catch (_) {}
         scheduleActiveNav();
       }
-      sizeBtns.forEach((btn) => btn.addEventListener("click", () => applySize(btn.dataset.setSize)));
+      sizeBtns.forEach((btn) => btn.addEventListener("click", () => applySize(btn.dataset.setSize, true)));
       try {
         const savedSize = localStorage.getItem("strategic_brief_size");
-        if (savedSize) applySize(savedSize);
+        if (savedSize) applySize(savedSize, false);
       } catch (_) {}
 
       // 4. Full Read vs Quick Skim toggle
@@ -1889,6 +2055,14 @@
         }
       } catch (_) {}
 
+      let savedRemovedMap = {};
+      try {
+        const storedRemoved = JSON.parse(localStorage.getItem(savedRemovedStorageKey) || "{}");
+        if (storedRemoved && typeof storedRemoved === "object" && !Array.isArray(storedRemoved)) {
+          savedRemovedMap = storedRemoved;
+        }
+      } catch (_) {}
+
       function savedKey(date, clusterId) {
         return date + "::" + clusterId;
       }
@@ -1898,7 +2072,11 @@
       }
 
       function persistSavedMap() {
-        try { localStorage.setItem(savedStorageKey, JSON.stringify(savedMap)); } catch (_) {}
+        try {
+          localStorage.setItem(savedStorageKey, JSON.stringify(savedMap));
+          localStorage.setItem(savedRemovedStorageKey, JSON.stringify(savedRemovedMap));
+        } catch (_) {}
+        if (!applyingRemoteSync) scheduleCloudSync();
       }
 
       function renderSavedArchivePanel() {
@@ -1948,7 +2126,9 @@
           removeBtn.className = "saved-remove-btn";
           removeBtn.textContent = "Remove";
           removeBtn.addEventListener("click", () => {
-            delete savedMap[savedKey(item.brief_date, item.cluster_id)];
+            const key = savedKey(item.brief_date, item.cluster_id);
+            delete savedMap[key];
+            savedRemovedMap[key] = new Date().toISOString();
             persistSavedMap();
             syncSavedUI();
           });
@@ -2065,6 +2245,7 @@
           if (readSet.has(id)) readSet.delete(id);
           else readSet.add(id);
           try { localStorage.setItem(readStorageKey, JSON.stringify(Array.from(readSet))); } catch (_) {}
+          if (!applyingRemoteSync) scheduleCloudSync();
           syncReadUI();
           if (activeFilter === "unread") applyStoryFilter("unread");
         });
@@ -2076,7 +2257,9 @@
           const key = savedKey(briefDate, id);
           if (savedMap[key]) {
             delete savedMap[key];
+            savedRemovedMap[key] = new Date().toISOString();
           } else {
+            delete savedRemovedMap[key];
             const storyEl = btn.closest(".story");
             const titleEl = storyEl ? storyEl.querySelector(".story-title") : null;
             savedMap[key] = {
@@ -2501,6 +2684,11 @@
       document.addEventListener("keydown", (evt) => {
         const tag = evt.target && evt.target.tagName ? evt.target.tagName.toLowerCase() : "";
         const inField = tag === "input" || tag === "textarea" || tag === "select" || (evt.target && evt.target.isContentEditable);
+        if (evt.key === "Escape" && syncModal && !syncModal.hidden) {
+          evt.preventDefault();
+          closeSyncModal();
+          return;
+        }
         if (evt.key === "Escape" && searchModal && !searchModal.hidden) {
           evt.preventDefault();
           closeSearchModal();
@@ -2516,6 +2704,344 @@
           openSearchModal();
         }
       });
+
+      // 8. Private GitHub Gist Cloud Sync (bookmarks, read tracking, theme, text size)
+      const SYNC_FILENAME = "daily_brief_sync.json";
+      const SYNC_TOKEN_KEY = "strategic_brief_gist_token";
+      const SYNC_GIST_ID_KEY = "strategic_brief_gist_id";
+      const SYNC_LAST_AT_KEY = "strategic_brief_sync_last_at";
+      const syncOpenBtn = document.getElementById("syncOpenBtn");
+      const syncCloseBtn = document.getElementById("syncCloseBtn");
+      const syncModal = document.getElementById("syncModal");
+      const syncTokenInput = document.getElementById("syncTokenInput");
+      const syncGistIdInput = document.getElementById("syncGistIdInput");
+      const syncSaveBtn = document.getElementById("syncSaveBtn");
+      const syncNowBtn = document.getElementById("syncNowBtn");
+      const syncDisconnectBtn = document.getElementById("syncDisconnectBtn");
+      const syncStatusText = document.getElementById("syncStatusText");
+      const syncStatusDot = document.getElementById("syncStatusDot");
+      let syncDebounceTimer = null;
+      let syncInFlight = false;
+
+      function getSyncToken() {
+        try { return (localStorage.getItem(SYNC_TOKEN_KEY) || "").trim(); } catch (_) { return ""; }
+      }
+
+      function getSyncGistId() {
+        try { return (localStorage.getItem(SYNC_GIST_ID_KEY) || "").trim(); } catch (_) { return ""; }
+      }
+
+      function setSyncStatus(state, message) {
+        if (syncStatusText) syncStatusText.textContent = message;
+        if (syncStatusDot) {
+          syncStatusDot.classList.remove("is-connected", "is-syncing", "is-error");
+          if (state === "connected") syncStatusDot.classList.add("is-connected");
+          else if (state === "syncing") syncStatusDot.classList.add("is-syncing");
+          else if (state === "error") syncStatusDot.classList.add("is-error");
+        }
+      }
+
+      function openSyncModal() {
+        if (!syncModal) return;
+        if (syncTokenInput) syncTokenInput.value = getSyncToken();
+        if (syncGistIdInput) syncGistIdInput.value = getSyncGistId();
+        const lastAt = localStorage.getItem(SYNC_LAST_AT_KEY);
+        if (getSyncToken()) {
+          setSyncStatus("connected", lastAt ? "Connected. Last synced " + new Date(lastAt).toLocaleString() : "Connected (ready to sync).");
+        } else {
+          setSyncStatus("idle", "Not connected (stored on this device only).");
+        }
+        syncModal.hidden = false;
+        syncModal.classList.add("is-open");
+      }
+
+      function closeSyncModal() {
+        if (!syncModal) return;
+        syncModal.classList.remove("is-open");
+        syncModal.hidden = true;
+      }
+
+      function collectLocalSyncState() {
+        const readByDate = {};
+        const cutoffMs = Date.now() - 90 * 24 * 60 * 60 * 1000;
+        const tombstoneCutoffMs = Date.now() - 60 * 24 * 60 * 60 * 1000;
+        try {
+          for (let i = 0; i < localStorage.length; i += 1) {
+            const k = localStorage.key(i);
+            if (!k || !k.startsWith("strategic_brief_read_")) continue;
+            const datePart = k.slice("strategic_brief_read_".length);
+            if (/^\d{4}-\d{2}-\d{2}$/.test(datePart)) {
+              const dtMs = Date.parse(datePart + "T00:00:00Z");
+              if (!isNaN(dtMs) && dtMs < cutoffMs) continue;
+            }
+            const arr = JSON.parse(localStorage.getItem(k) || "[]");
+            if (Array.isArray(arr) && arr.length > 0) readByDate[datePart] = arr;
+          }
+        } catch (_) {}
+
+        const cleanRemoved = {};
+        Object.keys(savedRemovedMap).forEach((k) => {
+          const ts = Date.parse(savedRemovedMap[k] || "");
+          if (!isNaN(ts) && ts >= tombstoneCutoffMs) cleanRemoved[k] = savedRemovedMap[k];
+        });
+
+        let theme = "";
+        let size = "";
+        let prefsUpdatedAt = "";
+        try {
+          theme = localStorage.getItem("strategic_brief_theme") || "";
+          size = localStorage.getItem("strategic_brief_size") || "";
+          prefsUpdatedAt = localStorage.getItem(prefsUpdatedKey) || "";
+        } catch (_) {}
+
+        return {
+          version: 1,
+          updated_at: new Date().toISOString(),
+          saved: savedMap,
+          saved_removed: cleanRemoved,
+          read_by_date: readByDate,
+          theme: theme,
+          size: size,
+          prefs_updated_at: prefsUpdatedAt,
+        };
+      }
+
+      function mergeSyncStates(localState, remoteState) {
+        const mergedRemoved = Object.assign({}, remoteState && remoteState.saved_removed || {});
+        Object.keys(localState.saved_removed || {}).forEach((k) => {
+          const lTs = localState.saved_removed[k] || "";
+          const rTs = mergedRemoved[k] || "";
+          if (lTs > rTs) mergedRemoved[k] = lTs;
+        });
+
+        const mergedSaved = {};
+        const allSavedKeys = new Set([
+          ...Object.keys(remoteState && remoteState.saved || {}),
+          ...Object.keys(localState.saved || {}),
+        ]);
+        allSavedKeys.forEach((k) => {
+          const lItem = localState.saved && localState.saved[k];
+          const rItem = remoteState && remoteState.saved && remoteState.saved[k];
+          const best = (!lItem) ? rItem : (!rItem ? lItem : ((lItem.saved_at || "") >= (rItem.saved_at || "") ? lItem : rItem));
+          if (!best) return;
+          const removedAt = mergedRemoved[k] || "";
+          if (removedAt && removedAt >= (best.saved_at || "")) return;
+          mergedSaved[k] = best;
+        });
+
+        const mergedReadByDate = {};
+        const allDates = new Set([
+          ...Object.keys(remoteState && remoteState.read_by_date || {}),
+          ...Object.keys(localState.read_by_date || {}),
+        ]);
+        allDates.forEach((d) => {
+          const union = new Set([
+            ...((remoteState && remoteState.read_by_date && Array.isArray(remoteState.read_by_date[d])) ? remoteState.read_by_date[d] : []),
+            ...((localState.read_by_date && Array.isArray(localState.read_by_date[d])) ? localState.read_by_date[d] : []),
+          ]);
+          if (union.size > 0) mergedReadByDate[d] = Array.from(union);
+        });
+
+        const lPrefTs = localState.prefs_updated_at || "";
+        const rPrefTs = (remoteState && remoteState.prefs_updated_at) || "";
+        const useRemotePrefs = rPrefTs > lPrefTs;
+
+        return {
+          version: 1,
+          updated_at: new Date().toISOString(),
+          saved: mergedSaved,
+          saved_removed: mergedRemoved,
+          read_by_date: mergedReadByDate,
+          theme: useRemotePrefs ? (remoteState.theme || localState.theme) : (localState.theme || (remoteState && remoteState.theme) || ""),
+          size: useRemotePrefs ? (remoteState.size || localState.size) : (localState.size || (remoteState && remoteState.size) || ""),
+          prefs_updated_at: useRemotePrefs ? rPrefTs : lPrefTs,
+        };
+      }
+
+      function applyMergedStateToDevice(merged) {
+        applyingRemoteSync = true;
+        try {
+          savedMap = merged.saved || {};
+          savedRemovedMap = merged.saved_removed || {};
+          try {
+            localStorage.setItem(savedStorageKey, JSON.stringify(savedMap));
+            localStorage.setItem(savedRemovedStorageKey, JSON.stringify(savedRemovedMap));
+          } catch (_) {}
+
+          Object.keys(merged.read_by_date || {}).forEach((d) => {
+            try { localStorage.setItem("strategic_brief_read_" + d, JSON.stringify(merged.read_by_date[d])); } catch (_) {}
+          });
+          if (merged.read_by_date && Array.isArray(merged.read_by_date[briefDate])) {
+            readSet = new Set(merged.read_by_date[briefDate]);
+          }
+
+          if (merged.theme) applyTheme(merged.theme, false);
+          if (merged.size) applySize(merged.size, false);
+          if (merged.prefs_updated_at) {
+            try { localStorage.setItem(prefsUpdatedKey, merged.prefs_updated_at); } catch (_) {}
+          }
+          syncReadUI();
+          syncSavedUI();
+          if (activeFilter !== "all") applyStoryFilter(activeFilter);
+        } finally {
+          applyingRemoteSync = false;
+        }
+      }
+
+      async function githubGistRequest(token, path, options) {
+        const headers = Object.assign(
+          {
+            "Accept": "application/vnd.github+json",
+            "Authorization": "Bearer " + token,
+          },
+          options && options.headers || {}
+        );
+        const resp = await fetch("https://api.github.com" + path, Object.assign({}, options, { headers: headers }));
+        if (!resp.ok) {
+          let errMsg = "GitHub HTTP " + resp.status;
+          if (resp.status === 401) errMsg = "Invalid or expired GitHub token (needs 'gist' scope).";
+          else if (resp.status === 404) errMsg = "Sync Gist not found — clear Gist ID to auto-create.";
+          throw new Error(errMsg);
+        }
+        return resp.json();
+      }
+
+      async function findOrLoadGist(token) {
+        const storedId = getSyncGistId();
+        if (storedId) {
+          return githubGistRequest(token, "/gists/" + encodeURIComponent(storedId), { method: "GET" });
+        }
+        const list = await githubGistRequest(token, "/gists?per_page=100", { method: "GET" });
+        if (Array.isArray(list)) {
+          const match = list.find((g) => g && g.files && g.files[SYNC_FILENAME]);
+          if (match && match.id) {
+            try { localStorage.setItem(SYNC_GIST_ID_KEY, match.id); } catch (_) {}
+            if (syncGistIdInput) syncGistIdInput.value = match.id;
+            return githubGistRequest(token, "/gists/" + encodeURIComponent(match.id), { method: "GET" });
+          }
+        }
+        return null;
+      }
+
+      async function performCloudSync(mode) {
+        const token = getSyncToken();
+        if (!token || syncInFlight) return;
+        syncInFlight = true;
+        setSyncStatus("syncing", "Syncing with GitHub Gist...");
+        try {
+          let gist = await findOrLoadGist(token);
+          let remoteState = null;
+          if (gist && gist.files && gist.files[SYNC_FILENAME]) {
+            const fileObj = gist.files[SYNC_FILENAME];
+            let rawContent = fileObj.content || "";
+            if (fileObj.truncated && fileObj.raw_url) {
+              const rawResp = await fetch(fileObj.raw_url);
+              if (rawResp.ok) rawContent = await rawResp.text();
+            }
+            if (rawContent) {
+              try { remoteState = JSON.parse(rawContent); } catch (_) { remoteState = null; }
+            }
+          }
+
+          const localState = collectLocalSyncState();
+          const merged = mergeSyncStates(localState, remoteState);
+          applyMergedStateToDevice(merged);
+
+          const payload = {
+            description: "Daily Strategic Brief — Cloud Sync State",
+            files: {},
+          };
+          payload.files[SYNC_FILENAME] = { content: JSON.stringify(merged, null, 2) };
+
+          if (!gist) {
+            payload.public = false;
+            gist = await githubGistRequest(token, "/gists", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+            });
+            if (gist && gist.id) {
+              try { localStorage.setItem(SYNC_GIST_ID_KEY, gist.id); } catch (_) {}
+              if (syncGistIdInput) syncGistIdInput.value = gist.id;
+            }
+          } else {
+            await githubGistRequest(token, "/gists/" + encodeURIComponent(gist.id), {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+            });
+          }
+
+          const nowIso = new Date().toISOString();
+          try { localStorage.setItem(SYNC_LAST_AT_KEY, nowIso); } catch (_) {}
+          setSyncStatus("connected", "Synced " + new Date(nowIso).toLocaleTimeString() + " (" + Object.keys(merged.saved).length + " saved).");
+        } catch (err) {
+          setSyncStatus("error", err && err.message ? err.message : "Sync failed.");
+        } finally {
+          syncInFlight = false;
+          if (mode === "quiet" && syncStatusDot && syncStatusDot.classList.contains("is-syncing")) {
+            setSyncStatus("connected", "Connected.");
+          }
+        }
+      }
+
+      scheduleCloudSync = function () {
+        if (!getSyncToken()) return;
+        if (syncDebounceTimer) window.clearTimeout(syncDebounceTimer);
+        syncDebounceTimer = window.setTimeout(() => {
+          performCloudSync("push");
+        }, 1500);
+      };
+
+      if (syncOpenBtn) syncOpenBtn.addEventListener("click", openSyncModal);
+      if (syncCloseBtn) syncCloseBtn.addEventListener("click", closeSyncModal);
+      if (syncModal) {
+        syncModal.addEventListener("click", (evt) => {
+          if (evt.target === syncModal) closeSyncModal();
+        });
+      }
+      if (syncSaveBtn) {
+        syncSaveBtn.addEventListener("click", () => {
+          const token = syncTokenInput ? syncTokenInput.value.trim() : "";
+          const gistId = syncGistIdInput ? syncGistIdInput.value.trim() : "";
+          if (!token) {
+            setSyncStatus("error", "Please paste a GitHub token with the 'gist' scope.");
+            return;
+          }
+          try {
+            localStorage.setItem(SYNC_TOKEN_KEY, token);
+            if (gistId) localStorage.setItem(SYNC_GIST_ID_KEY, gistId);
+            else localStorage.removeItem(SYNC_GIST_ID_KEY);
+          } catch (_) {}
+          performCloudSync("connect");
+        });
+      }
+      if (syncNowBtn) {
+        syncNowBtn.addEventListener("click", () => {
+          if (!getSyncToken()) {
+            setSyncStatus("error", "Connect a GitHub token first.");
+            return;
+          }
+          performCloudSync("manual");
+        });
+      }
+      if (syncDisconnectBtn) {
+        syncDisconnectBtn.addEventListener("click", () => {
+          try {
+            localStorage.removeItem(SYNC_TOKEN_KEY);
+            localStorage.removeItem(SYNC_GIST_ID_KEY);
+            localStorage.removeItem(SYNC_LAST_AT_KEY);
+          } catch (_) {}
+          if (syncTokenInput) syncTokenInput.value = "";
+          if (syncGistIdInput) syncGistIdInput.value = "";
+          setSyncStatus("idle", "Disconnected. Your private Gist on GitHub was kept intact.");
+        });
+      }
+
+      if (getSyncToken()) {
+        setSyncStatus("connected", "Connected.");
+        performCloudSync("quiet");
+      }
 
       // Highlight deep-linked story when arriving via #story-<cluster_id>
       if (window.location.hash && window.location.hash.startsWith("#story-")) {

@@ -521,7 +521,10 @@ class GeminiBriefAnalyzer:
                     audience_role=config.brief.audience_role,
                     audience_focus=config.brief.audience_focus,
                     min_per_domain=2,
-                    max_per_domain=config.brief.max_stories_per_domain_in_brief,
+                    max_per_domain=max(
+                        (int(d["max_stories"]) for d in batch_domains),
+                        default=config.brief.max_stories_per_domain_in_brief,
+                    ),
                     paragraphs_per_story=config.brief.paragraphs_per_story,
                     domains_json=json.dumps(batch_domains, separators=(",", ":")),
                     allow_reclassification=True,
@@ -555,7 +558,10 @@ class GeminiBriefAnalyzer:
                 audience_role=config.brief.audience_role,
                 audience_focus=config.brief.audience_focus,
                 min_per_domain=2,
-                max_per_domain=config.brief.max_stories_per_domain_in_brief,
+                max_per_domain=max(
+                    (int(d["max_stories"]) for d in dedicated_domains_payload),
+                    default=config.brief.max_stories_per_domain_in_brief,
+                ),
                 paragraphs_per_story=config.brief.paragraphs_per_story,
                 domains_json=json.dumps(dedicated_domains_payload, separators=(",", ":")),
                 allow_reclassification=False,

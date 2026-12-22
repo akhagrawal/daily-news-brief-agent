@@ -792,6 +792,29 @@ def test_load_brief_config_sets_podcast_and_fallback_models() -> None:
     assert config.llm.fallback_models == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
 
 
+def test_load_brief_config_sets_selective_max_stories_overrides() -> None:
+    config = load_brief_config()
+    by_id = {d.id: d.max_stories for d in config.domains}
+    assert config.brief.max_stories_per_domain_in_brief == 3
+    for domain_id in (
+        "ai_cloud_compute",
+        "geopolitics_trade_regulation",
+        "us_international_politics",
+        "cybersecurity_enterprise",
+        "macro_markets_ma",
+        "nyc_news",
+        "news_podcasts",
+    ):
+        assert by_id[domain_id] == 6, domain_id
+    for domain_id in (
+        "semiconductors_supply_chain",
+        "frontier_labs_tech_blogs",
+        "toronto_news",
+        "palo_alto_networks_news",
+    ):
+        assert by_id[domain_id] is None, domain_id
+
+
 def test_podcast_source_falls_back_across_models_and_reuses_uploaded_file() -> None:
     from datetime import datetime, timedelta, timezone
     from email.utils import format_datetime

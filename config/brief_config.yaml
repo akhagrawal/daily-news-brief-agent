@@ -50,6 +50,7 @@ domains:
   - id: "ai_cloud_compute"
     name: "AI, Cloud & Compute Infrastructure"
     short_label: "AI & Cloud"
+    max_stories: 6
     newsapi_query: '("artificial intelligence" OR "data center" OR "cloud computing" OR "foundation model" OR "AI infrastructure") AND (enterprise OR hyperscaler OR investment OR launch OR earnings)'
     gdelt_query: '("artificial intelligence" OR OpenAI OR Anthropic OR "data center" OR hyperscaler) sourcelang:english'
     guardian_sections:
@@ -88,6 +89,7 @@ domains:
   - id: "geopolitics_trade_regulation"
     name: "Geopolitics, Trade & Tech Regulation"
     short_label: "Geopolitics & Reg"
+    max_stories: 6
     newsapi_query: '(antitrust OR "export control" OR tariff OR "AI Act" OR "trade policy" OR FTC OR DOJ OR "European Commission") AND (tech OR trade OR sanctions OR regulation)'
     gdelt_query: '("export controls" OR tariff OR antitrust OR "AI Act" OR sanctions) sourcelang:english'
     guardian_sections:
@@ -109,6 +111,7 @@ domains:
   - id: "macro_markets_ma"
     name: "Macroeconomics, Markets & M&A"
     short_label: "Macro & M&A"
+    max_stories: 6
     newsapi_query: '("Federal Reserve" OR inflation OR "interest rates" OR acquisition OR merger OR IPO OR "capital expenditure" OR GDP) AND (economy OR market OR tech OR billion)'
     gdelt_query: '("Federal Reserve" OR inflation OR "interest rates" OR acquisition OR IPO) sourcelang:english'
     rss_feeds:
@@ -130,6 +133,7 @@ domains:
   - id: "cybersecurity_enterprise"
     name: "Cybersecurity & Enterprise Software"
     short_label: "Cyber & Enterprise"
+    max_stories: 6
     newsapi_query: '(cybersecurity OR ransomware OR "zero-day" OR "data breach" OR SaaS OR "enterprise software") AND (vulnerability OR CISA OR enterprise OR cloud)'
     gdelt_query: '(cybersecurity OR ransomware OR "zero-day" OR "data breach" OR CISA) sourcelang:english'
     rss_feeds:
@@ -147,6 +151,7 @@ domains:
   - id: "us_international_politics"
     name: "US & International Politics"
     short_label: "Politics"
+    max_stories: 6
     newsapi_query: '(Congress OR Senate OR "White House" OR "European Union" OR G7 OR NATO OR summit OR legislation OR election) AND (policy OR bill OR treaty OR budget OR security)'
     gdelt_query: '(Congress OR Senate OR "White House" OR NATO OR G20 OR G7) sourcelang:english'
     guardian_sections:
@@ -196,6 +201,7 @@ domains:
     name: "New York City News"
     short_label: "NYC News"
     section_type: "dedicated_topic"
+    max_stories: 6
     newsapi_query: '("New York City" OR NYC OR MTA OR "City Hall") AND (transit OR housing OR budget OR policy OR mayor)'
     gdelt_query: ""
     guardian_sections: []

@@ -101,7 +101,7 @@ def run_daily_brief(
     for cluster in clusters:
         d_cfg = domain_cfg_map.get(cluster.domain_id)
         domain_cap = (
-            max(default_cluster_cap, d_cfg.max_stories)
+            max(default_cluster_cap, min(10, d_cfg.max_stories * 2))
             if (d_cfg is not None and d_cfg.max_stories is not None)
             else default_cluster_cap
         )

@@ -354,7 +354,7 @@ def test_gemini_analyzer_reclassifies_domain_and_includes_rigor_prompts() -> Non
     pass2_call = fake_models.calls[3]
     assert "CONFIGURED DOMAINS:" in str(pass1_core_batch1["contents"])
     assert '"min_stories"' in str(pass1_core_batch1["contents"])
-    assert "between 2 and 3" in str(pass1_core_batch1["contents"])
+    assert "exact `min_stories` floor and `max_stories` cap" in str(pass1_core_batch1["contents"])
     assert "OVERRIDE FEED DRIFT" in str(pass1_core_batch1["config"].system_instruction)
     assert "CONFIGURED DOMAINS:" in str(pass1_core_batch2["contents"])
     assert "NO CROSS-DOMAIN RECLASSIFICATION" in str(pass1_ded_call["config"].system_instruction)
@@ -999,6 +999,40 @@ def test_pass1_core_splits_into_two_batches_and_bounds_min_stories_by_clusters()
         "us_international_politics": 2,
     }
     assert len(brief.domain_sections) == 6
+
+
+def test_pass1_prompt_defers_to_per_domain_max_stories() -> None:
+    import json
+
+    from news_brief.agent.prompts import build_pass1_user_prompt
+
+    domains_json = json.dumps(
+        [
+            {"domain_id": "ai_cloud_compute", "min_stories": 2, "max_stories": 6},
+            {"domain_id": "semiconductors_supply_chain", "min_stories": 2, "max_stories": 3},
+        ],
+        separators=(",", ":"),
+    )
+    prompt = build_pass1_user_prompt(
+        clusters_json="[]",
+        audience_role="Strategist",
+        audience_focus="Focus",
+        min_per_domain=2,
+        max_per_domain=3,
+        domains_json=domains_json,
+    )
+    assert "between 2 and 3" not in prompt
+    assert "exact `min_stories` floor and `max_stories` cap" in prompt
+    assert '"max_stories":6' in prompt
+
+    prompt_no_domains = build_pass1_user_prompt(
+        clusters_json="[]",
+        audience_role="Strategist",
+        audience_focus="Focus",
+        min_per_domain=2,
+        max_per_domain=6,
+    )
+    assert "Return between 2 and 6 highest-impact stories per domain." in prompt_no_domains
 
 
 

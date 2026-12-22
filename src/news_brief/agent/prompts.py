@@ -141,6 +141,18 @@ def build_pass1_user_prompt(
     max_p = 4
     min_floor = max(1, min(min_per_domain, max_per_domain))
     domains_block = f"CONFIGURED DOMAINS:\n{domains_json}\n\n" if domains_json else ""
+    if domains_json:
+        selection_target = (
+            "Selection Target: For EVERY domain_id in CONFIGURED DOMAINS, honor that domain's "
+            "exact `min_stories` floor and `max_stories` cap — aiming to fill up to `max_stories` "
+            "highest-impact stories whenever enough distinct, substantive clusters exist (never "
+            "leave any configured domain empty).\n"
+        )
+    else:
+        selection_target = (
+            f"Selection Target: Return between {min_floor} and {max_per_domain} highest-impact "
+            "stories per domain.\n"
+        )
     routing_instruction = (
         "assign the best-fitting valid `domain_id` from CONFIGURED DOMAINS based on the story's "
         "primary subject matter (reclassifying away from the ingestion feed's `domain_id` whenever needed)."
@@ -150,9 +162,7 @@ def build_pass1_user_prompt(
     return (
         f"Audience Role: {audience_role}\n"
         f"Strategic Lens: {audience_focus}\n"
-        f"Selection Target: For EVERY domain_id in CONFIGURED DOMAINS, return between {min_floor} and "
-        f"{max_per_domain} highest-impact stories (strictly honoring each domain's `min_stories` floor "
-        "and `max_stories` cap in CONFIGURED DOMAINS; never leave any configured domain empty).\n"
+        f"{selection_target}"
         f"Depth Requirement: Write {min_p} to {max_p} rich, fact-dense paragraphs in `detailed_analysis` "
         "for EVERY selected story, alongside 3-4 scannable bullets in `key_facts`.\n\n"
         "Analyze the following clustered news reports. Preserve each story's exact `cluster_id`, "

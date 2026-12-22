@@ -42,8 +42,12 @@ sources:
     - "breitbart.com"
     - "buzzfeed.com"
     - "tmz.com"
-  enable_gdelt: true
+  enable_gdelt: false
   gdelt_max_articles_per_domain: 6
+  enable_gemini_search: true
+  gemini_search_max_articles_per_domain: 6
+  enable_exa: true
+  exa_max_articles_per_domain: 6
   enable_guardian_api: true
 
 domains:
@@ -53,6 +57,7 @@ domains:
     max_stories: 6
     newsapi_query: '("artificial intelligence" OR "data center" OR "cloud computing" OR "foundation model" OR "AI infrastructure") AND (enterprise OR hyperscaler OR investment OR launch OR earnings)'
     gdelt_query: '("artificial intelligence" OR OpenAI OR Anthropic OR "data center" OR hyperscaler) sourcelang:english'
+    search_query: "major AI cloud computing hyperscaler data center foundation model OpenAI Anthropic Google Microsoft Meta news"
     guardian_sections:
       - "technology"
     rss_feeds:
@@ -74,6 +79,7 @@ domains:
     short_label: "Semis & Supply"
     newsapi_query: '(semiconductor OR foundry OR TSMC OR NVIDIA OR ASML OR "export controls" OR "supply chain") AND (chip OR wafer OR manufacturing OR tariff)'
     gdelt_query: '(semiconductor OR TSMC OR Nvidia OR ASML OR foundry OR "chip supply") sourcelang:english'
+    search_query: "semiconductor chips TSMC Nvidia ASML foundry export controls global chip supply chain news"
     rss_feeds:
       - name: "Semiconductor Engineering"
         url: "https://semiengineering.com/feed/"
@@ -92,6 +98,7 @@ domains:
     max_stories: 6
     newsapi_query: '(antitrust OR "export control" OR tariff OR "AI Act" OR "trade policy" OR FTC OR DOJ OR "European Commission") AND (tech OR trade OR sanctions OR regulation)'
     gdelt_query: '("export controls" OR tariff OR antitrust OR "AI Act" OR sanctions) sourcelang:english'
+    search_query: "global geopolitics trade tariffs antitrust export controls sanctions tech regulation international diplomacy news"
     guardian_sections:
       - "business"
     rss_feeds:
@@ -114,6 +121,7 @@ domains:
     max_stories: 6
     newsapi_query: '("Federal Reserve" OR inflation OR "interest rates" OR acquisition OR merger OR IPO OR "capital expenditure" OR GDP) AND (economy OR market OR tech OR billion)'
     gdelt_query: '("Federal Reserve" OR inflation OR "interest rates" OR acquisition OR IPO) sourcelang:english'
+    search_query: "Federal Reserve inflation interest rates global markets tech M&A acquisitions IPO capital expenditure news"
     rss_feeds:
       - name: "CNBC Economy"
         url: "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258"
@@ -136,6 +144,7 @@ domains:
     max_stories: 6
     newsapi_query: '(cybersecurity OR ransomware OR "zero-day" OR "data breach" OR SaaS OR "enterprise software") AND (vulnerability OR CISA OR enterprise OR cloud)'
     gdelt_query: '(cybersecurity OR ransomware OR "zero-day" OR "data breach" OR CISA) sourcelang:english'
+    search_query: "major cybersecurity ransomware zero-day vulnerability data breach CISA enterprise cloud security news"
     rss_feeds:
       - name: "The Hacker News"
         url: "https://feeds.feedburner.com/TheHackersNews"
@@ -154,6 +163,7 @@ domains:
     max_stories: 6
     newsapi_query: '(Congress OR Senate OR "White House" OR "European Union" OR G7 OR NATO OR summit OR legislation OR election) AND (policy OR bill OR treaty OR budget OR security)'
     gdelt_query: '(Congress OR Senate OR "White House" OR NATO OR G20 OR G7) sourcelang:english'
+    search_query: "major US and international politics elections protests Congress White House Middle East Europe Asia conflict news"
     guardian_sections:
       - "us-news"
       - "world"
@@ -204,6 +214,7 @@ domains:
     max_stories: 6
     newsapi_query: '("New York City" OR NYC OR MTA OR "City Hall") AND (transit OR housing OR budget OR policy OR mayor)'
     gdelt_query: ""
+    search_query: "New York City local news NYC mayor City Hall MTA subway transit housing budget policy"
     guardian_sections: []
     rss_feeds:
       - name: "THE CITY"
@@ -227,6 +238,7 @@ domains:
     section_type: "dedicated_topic"
     newsapi_query: '(Toronto OR TTC OR "City of Toronto" OR "Greater Toronto") AND (transit OR housing OR council OR economy OR Ontario)'
     gdelt_query: ""
+    search_query: "Toronto local news City of Toronto TTC transit housing city council Ontario economy"
     guardian_sections: []
     rss_feeds:
       - name: "Global News Toronto"
@@ -251,6 +263,7 @@ domains:
     lookback_hours: 72
     newsapi_query: '("Palo Alto Networks" OR PANW OR "PAN-OS" OR "Unit 42")'
     gdelt_query: '("Palo Alto Networks" OR "PAN-OS" OR "Unit 42") sourcelang:english'
+    search_query: "Palo Alto Networks PANW PAN-OS Unit 42 Prisma Cloud Cortex cybersecurity news"
     guardian_sections: []
     required_keywords:
       - "paloaltonetworks.com"

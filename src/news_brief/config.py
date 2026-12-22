@@ -26,6 +26,7 @@ class DomainConfig(BaseModel):
     section_type: Literal["news", "first_party_blog", "dedicated_topic", "podcast"] = "news"
     newsapi_query: str = ""
     gdelt_query: str = ""
+    search_query: str = ""
     guardian_sections: list[str] = Field(default_factory=list)
     lookback_hours: int | None = None
     max_stories: int | None = None
@@ -76,8 +77,12 @@ class SourcesConfig(BaseModel):
     ] = "rss_only"
     language: str = "en"
     exclude_domains: list[str] = Field(default_factory=list)
-    enable_gdelt: bool = True
+    enable_gdelt: bool = False
     gdelt_max_articles_per_domain: int = 6
+    enable_gemini_search: bool = True
+    gemini_search_max_articles_per_domain: int = 6
+    enable_exa: bool = True
+    exa_max_articles_per_domain: int = 6
     enable_guardian_api: bool = True
 
 
@@ -107,6 +112,7 @@ class RuntimeEnv(BaseSettings):
     # NewsAPI.org / Optional Free Enrichment APIs
     newsapi_key: str | None = None
     guardian_api_key: str | None = None
+    exa_api_key: str | None = None
 
     # SMTP Email Delivery
     smtp_host: str = "smtp.gmail.com"

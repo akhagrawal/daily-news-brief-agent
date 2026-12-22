@@ -76,9 +76,12 @@ def run_daily_brief(
         newsapi_key=env.newsapi_key,
         guardian_api_key=env.guardian_api_key,
         gemini_api_key=env.gemini_api_key,
+        exa_api_key=env.exa_api_key,
         podcast_model=podcast_model,
         podcast_fallback_models=fallback_models,
         podcast_cache_path=podcast_cache_path,
+        search_model=fact_model,
+        search_fallback_models=fallback_models,
         demoted_models=demoted_models,
         demo=demo,
     )

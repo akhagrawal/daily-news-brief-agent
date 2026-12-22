@@ -39,9 +39,12 @@ def ingest_articles(
     newsapi_key: str | None = None,
     guardian_api_key: str | None = None,
     gemini_api_key: str | None = None,
+    exa_api_key: str | None = None,
     podcast_model: str | None = None,
     podcast_fallback_models: Sequence[str] | None = None,
     podcast_cache_path: Path | str | None = None,
+    search_model: str | None = None,
+    search_fallback_models: Sequence[str] | None = None,
     demoted_models: set[str] | None = None,
     demo: bool = False,
 ) -> tuple[list[RawArticle], list[str]]:
@@ -51,7 +54,9 @@ def ingest_articles(
         Tuple of (articles, list of provider names actually used).
     """
     from news_brief.sources.demo import DemoNewsSource
+    from news_brief.sources.exa import ExaNewsSource
     from news_brief.sources.gdelt import GDELTNewsSource
+    from news_brief.sources.gemini_search import GeminiSearchSource
     from news_brief.sources.guardian import GuardianAPISource
     from news_brief.sources.newsapi import NewsAPISource
     from news_brief.sources.podcast import PodcastRSSSource
@@ -94,6 +99,31 @@ def ingest_articles(
         if config.sources.enable_gdelt
         else None
     )
+    gemini_search_source: GeminiSearchSource | None = (
+        GeminiSearchSource(
+            api_key=gemini_api_key,
+            model=search_model or config.llm.fact_extraction_model,
+            fallback_models=(
+                list(search_fallback_models)
+                if search_fallback_models is not None
+                else list(config.llm.fallback_models)
+            ),
+            exclude_domains=config.sources.exclude_domains,
+            demoted_models=demoted_models,
+        )
+        if gemini_api_key and config.sources.enable_gemini_search
+        else None
+    )
+    exa_source: ExaNewsSource | None = (
+        ExaNewsSource(
+            api_key=exa_api_key,
+            exclude_domains=config.sources.exclude_domains,
+        )
+        if exa_api_key and config.sources.enable_exa
+        else None
+    )
+    if config.sources.enable_exa and not exa_api_key:
+        logger.info("Exa News Search enabled in config, but EXA_API_KEY is not set; skipping Exa.")
 
     if newsapi_key and mode in ("newsapi_with_rss_fallback", "newsapi_and_rss", "newsapi_only"):
         newsapi_source = NewsAPISource(
@@ -188,6 +218,33 @@ def ingest_articles(
                 if gdelt_fetched:
                     domain_articles.extend(gdelt_fetched)
                     providers_used.add(gdelt_source.name)
+
+            has_search_query = bool(domain.search_query.strip() or domain.gdelt_query.strip())
+            if gemini_search_source is not None and has_search_query:
+                try:
+                    search_fetched = gemini_search_source.fetch_domain(
+                        domain,
+                        lookback_hours=domain_lookback,
+                        max_articles=config.sources.gemini_search_max_articles_per_domain,
+                    )
+                    if search_fetched:
+                        domain_articles.extend(search_fetched)
+                        providers_used.add(gemini_search_source.name)
+                except Exception as exc:
+                    logger.warning("Gemini Google Search failed for domain '%s': %s", domain.id, exc)
+
+            if exa_source is not None and has_search_query:
+                try:
+                    exa_fetched = exa_source.fetch_domain(
+                        domain,
+                        lookback_hours=domain_lookback,
+                        max_articles=config.sources.exa_max_articles_per_domain,
+                    )
+                    if exa_fetched:
+                        domain_articles.extend(exa_fetched)
+                        providers_used.add(exa_source.name)
+                except Exception as exc:
+                    logger.warning("Exa search failed for domain '%s': %s", domain.id, exc)
 
         if domain.required_keywords:
             kws = [kw.strip().lower() for kw in domain.required_keywords if kw.strip()]

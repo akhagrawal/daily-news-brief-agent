@@ -1245,6 +1245,329 @@ def test_podcast_prompt_v2_cache_versioning_helium_thinking_cap_and_expanded_sch
     assert len(seen_models) == 1
 
 
+def test_exa_news_source_fetches_full_text_and_trips_auth_circuit_breaker() -> None:
+    import json
+
+    from news_brief.sources.exa import EXA_SEARCH_URL, ExaNewsSource
+
+    domain = DomainConfig(
+        id="us_international_politics",
+        name="US & International Politics",
+        short_label="Politics",
+        search_query="global politics protests Middle East Europe Asia news",
+    )
+
+    calls: list[dict[str, object]] = []
+    long_body = ("Full reporting paragraph on diplomatic talks and demonstrations. " * 40).strip()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == EXA_SEARCH_URL
+        assert request.method == "POST"
+        assert request.headers["x-api-key"] == "exa-test-key"
+        body = json.loads(request.content.decode("utf-8"))
+        calls.append(body)
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "title": "Demonstrations Expand Across Tel Aviv Over Judicial Proposal",
+                        "url": "https://www.reuters.com/world/middle-east/protests-tel-aviv-2026",
+                        "publishedDate": "2026-12-22T09:15:00Z",
+                        "text": long_body,
+                    },
+                    {
+                        "title": "Excluded Tabloid Coverage",
+                        "url": "https://www.dailymail.co.uk/tabloid-politics",
+                        "publishedDate": "2026-12-22T08:00:00Z",
+                        "text": "Should be filtered out.",
+                    },
+                ],
+                "costDollars": {"total": 0.007},
+            },
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    source = ExaNewsSource(
+        api_key="exa-test-key",
+        exclude_domains=["dailymail.co.uk"],
+        client=client,
+    )
+    articles = source.fetch_domain(domain, lookback_hours=24, max_articles=12)
+
+    assert len(calls) == 1
+    req_body = calls[0]
+    assert req_body["type"] == "auto"
+    assert req_body["category"] == "news"
+    assert req_body["numResults"] == 10  # capped to stay inside $7/1k tier
+    assert "startPublishedDate" in req_body
+    assert req_body["contents"] == {"text": {"maxCharacters": 4000}}
+    assert req_body["excludeDomains"] == ["dailymail.co.uk"]
+
+    assert len(articles) == 1
+    assert articles[0].source_name == "Reuters"
+    assert articles[0].provider == "exa"
+    assert articles[0].published_at is not None and articles[0].published_at.year == 2026
+    assert len(articles[0].content) >= 1200
+    assert len(articles[0].description) <= 400
+
+    # HTTP 401/402 trips circuit breaker so subsequent domains skip without HTTP calls
+    auth_attempts = {"count": 0}
+
+    def auth_handler(_: httpx.Request) -> httpx.Response:
+        auth_attempts["count"] += 1
+        return httpx.Response(402, json={"error": "Insufficient credits"})
+
+    auth_source = ExaNewsSource(
+        api_key="exa-empty",
+        client=httpx.Client(transport=httpx.MockTransport(auth_handler)),
+    )
+    assert auth_source.fetch_domain(domain, lookback_hours=24, max_articles=6) == []
+    assert auth_source.fetch_domain(domain, lookback_hours=24, max_articles=6) == []
+    assert auth_attempts["count"] == 1
+
+
+def test_gemini_search_source_grounds_urls_resolves_redirects_and_fails_over() -> None:
+    import json
+    from types import SimpleNamespace
+
+    from google.genai import types
+
+    from news_brief.sources.gemini_search import GeminiSearchSource
+
+    domain = DomainConfig(
+        id="us_international_politics",
+        name="US & International Politics",
+        short_label="Politics",
+        search_query="major US and international politics protests Middle East news",
+    )
+
+    redirect_url = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQ_reuters_1"
+    excluded_redirect = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQ_mail_2"
+    canonical_url = "https://www.reuters.com/world/middle-east/story-1"
+
+    def http_handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == redirect_url:
+            return httpx.Response(302, headers={"location": canonical_url})
+        if str(request.url) == excluded_redirect:
+            return httpx.Response(302, headers={"location": "https://www.dailymail.co.uk/story-2"})
+        raise AssertionError(f"Unexpected HTTP call: {request.url}")
+
+    http_client = httpx.Client(transport=httpx.MockTransport(http_handler))
+
+    seen_calls: list[dict[str, object]] = []
+
+    def make_response(text: str, chunks: list[object], supports: list[object] | None = None) -> SimpleNamespace:
+        metadata = SimpleNamespace(
+            grounding_chunks=chunks,
+            grounding_supports=supports or [],
+            web_search_queries=["israel protests december 2026"],
+        )
+        return SimpleNamespace(
+            text=text,
+            candidates=[SimpleNamespace(grounding_metadata=metadata)],
+        )
+
+    good_chunks = [
+        SimpleNamespace(web=SimpleNamespace(uri=excluded_redirect, title="Daily Mail", domain="dailymail.co.uk")),
+        SimpleNamespace(web=SimpleNamespace(uri=redirect_url, title="reuters.com", domain="reuters.com")),
+    ]
+    good_json = json.dumps(
+        [
+            {
+                "title": "Mass Protests Held Across Major Cities Over Judicial Overhaul",
+                "source_name": "Reuters",
+                "domain_hint": "reuters.com",
+                "published_at": "2026-12-22T10:30:00Z",
+                "summary": "Tens of thousands marched in Tel Aviv and Jerusalem on Sunday urging lawmakers to halt the bill.",
+                "url": "https://hallucinated.example.com/never-use-this",
+            }
+        ]
+    )
+
+    class _FakeModels:
+        def __init__(self, script: list[object]) -> None:
+            self._script = list(script)
+
+        def generate_content(self, *, model: str, contents: object, config: object) -> object:
+            seen_calls.append({"model": model, "contents": contents, "config": config})
+            outcome = self._script.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+    # 1. Verify daily quota failover, 400 filter fallback, LOW thinking, no response_mime_type,
+    #    strict grounding URL enforcement, redirect resolution, and excluded domain filtering.
+    demoted: set[str] = set()
+    fake_models = _FakeModels(
+        [
+            RuntimeError("429 RESOURCE_EXHAUSTED: free_tier_requests per day exceeded"),
+            RuntimeError("400 INVALID_ARGUMENT: time_range_filter unsupported"),
+            make_response(good_json, good_chunks),
+        ]
+    )
+    source = GeminiSearchSource(
+        api_key="gem-key",
+        model="gemini-4-helium",
+        fallback_models=["gemini-3.8-flash"],
+        exclude_domains=["dailymail.co.uk"],
+        retry_wait_seconds=0.0,
+        demoted_models=demoted,
+        client=http_client,
+        genai_client=SimpleNamespace(models=fake_models),
+    )
+    articles = source.fetch_domain(domain, lookback_hours=24, max_articles=6)
+
+    assert "gemini-4-helium" in demoted
+    assert len(seen_calls) == 3
+    first_cfg = seen_calls[0]["config"]
+    assert isinstance(first_cfg, types.GenerateContentConfig)
+    assert first_cfg.response_mime_type is None
+    assert first_cfg.thinking_config is not None
+    assert first_cfg.thinking_config.thinking_level == types.ThinkingLevel.LOW
+    assert first_cfg.tools is not None
+    gs_tool = first_cfg.tools[0].google_search
+    assert gs_tool is not None
+    assert gs_tool.time_range_filter is not None
+    assert gs_tool.exclude_domains == ["dailymail.co.uk"]
+
+    # Third call retried on fallback model with plain GoogleSearch()
+    third_cfg = seen_calls[2]["config"]
+    assert seen_calls[2]["model"] == "gemini-3.8-flash"
+    assert third_cfg.tools[0].google_search.time_range_filter is None  # type: ignore[union-attr]
+
+    assert len(articles) == 1
+    assert articles[0].url == canonical_url
+    assert "hallucinated.example.com" not in articles[0].url
+    assert articles[0].source_name == "Reuters"
+    assert articles[0].provider == "gemini_search"
+    assert articles[0].published_at is not None and articles[0].published_at.year == 2026
+
+    # 2. Fallback to grounding_chunks + grounding_supports when model text is non-JSON
+    fallback_models = _FakeModels(
+        [
+            make_response(
+                "Sorry, here is plain prose instead of JSON.",
+                [SimpleNamespace(web=SimpleNamespace(uri=redirect_url, title="Reuters World Report", domain="reuters.com"))],
+                supports=[
+                    SimpleNamespace(
+                        segment=SimpleNamespace(text="Grounded snippet from Reuters coverage."),
+                        grounding_chunk_indices=[0],
+                    )
+                ],
+            )
+        ]
+    )
+    fallback_source = GeminiSearchSource(
+        api_key="gem-key",
+        model="gemini-4-helium",
+        client=http_client,
+        genai_client=SimpleNamespace(models=fallback_models),
+    )
+    fb_articles = fallback_source.fetch_domain(domain, lookback_hours=24, max_articles=4)
+    assert len(fb_articles) == 1
+    assert fb_articles[0].url == canonical_url
+    assert fb_articles[0].title == "Reuters World Report"
+    assert "Grounded snippet from Reuters coverage." in fb_articles[0].content
+
+
+def test_config_and_ingest_wire_gemini_search_and_exa_replacing_gdelt() -> None:
+    from unittest.mock import patch
+
+    from news_brief.models import RawArticle
+
+    cfg = load_brief_config()
+    assert cfg.sources.enable_gdelt is False
+    assert cfg.sources.enable_gemini_search is True
+    assert cfg.sources.enable_exa is True
+
+    expected_search_domains = {
+        "ai_cloud_compute",
+        "semiconductors_supply_chain",
+        "geopolitics_trade_regulation",
+        "macro_markets_ma",
+        "cybersecurity_enterprise",
+        "us_international_politics",
+        "nyc_news",
+        "toronto_news",
+        "palo_alto_networks_news",
+    }
+    for d in cfg.domains:
+        if d.id in expected_search_domains:
+            assert d.search_query.strip(), f"Missing search_query on domain {d.id}"
+        else:
+            assert d.id in {"frontier_labs_tech_blogs", "news_podcasts"}
+            assert not d.search_query.strip()
+
+    mini_cfg = BriefConfig(
+        domains=[
+            DomainConfig(
+                id="ai_cloud_compute",
+                name="AI, Cloud & Compute Infrastructure",
+                short_label="AI & Cloud",
+                search_query="AI cloud data center news",
+            ),
+            DomainConfig(
+                id="frontier_labs_tech_blogs",
+                name="Frontier Labs Tech Blogs",
+                short_label="Frontier Labs",
+                section_type="first_party_blog",
+            ),
+        ]
+    )
+    gs_art = RawArticle(
+        title="Grounded AI Story",
+        description="Summary",
+        content="Summary",
+        url="https://reuters.com/ai-1",
+        source_name="Reuters",
+        domain_id="ai_cloud_compute",
+        domain_name="AI, Cloud & Compute Infrastructure",
+        provider="gemini_search",
+    )
+    exa_art = RawArticle(
+        title="Exa AI Story",
+        description="Summary",
+        content="Full clean text " * 100,
+        url="https://bloomberg.com/ai-2",
+        source_name="Bloomberg",
+        domain_id="ai_cloud_compute",
+        domain_name="AI, Cloud & Compute Infrastructure",
+        provider="exa",
+    )
+
+    with (
+        patch("news_brief.sources.rss.RSSNewsSource.fetch_domain", return_value=[]),
+        patch("news_brief.sources.gdelt.GDELTNewsSource.fetch_domain") as mock_gdelt,
+        patch("news_brief.sources.gemini_search.GeminiSearchSource.fetch_domain", return_value=[gs_art]) as mock_gs,
+        patch("news_brief.sources.exa.ExaNewsSource.fetch_domain", return_value=[exa_art]) as mock_exa,
+    ):
+        arts_both, prov_both = ingest_articles(
+            mini_cfg,
+            gemini_api_key="gem-key",
+            exa_api_key="exa-key",
+        )
+        assert mock_gdelt.call_count == 0
+        assert mock_gs.call_count == 1
+        assert mock_exa.call_count == 1
+        assert "Gemini Google Search" in prov_both
+        assert "Exa News Search" in prov_both
+        assert {a.provider for a in arts_both} == {"gemini_search", "exa"}
+
+        mock_gs.reset_mock()
+        mock_exa.reset_mock()
+        arts_no_exa, prov_no_exa = ingest_articles(
+            mini_cfg,
+            gemini_api_key="gem-key",
+            exa_api_key=None,
+        )
+        assert mock_gs.call_count == 1
+        assert mock_exa.call_count == 0
+        assert prov_no_exa == ["Gemini Google Search"]
+        assert [a.provider for a in arts_no_exa] == ["gemini_search"]
+
+
+
 
 
 

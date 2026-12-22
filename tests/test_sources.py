@@ -1372,17 +1372,12 @@ def test_gemini_search_source_grounds_urls_resolves_redirects_and_fails_over() -
         SimpleNamespace(web=SimpleNamespace(uri=excluded_redirect, title="Daily Mail", domain="dailymail.co.uk")),
         SimpleNamespace(web=SimpleNamespace(uri=redirect_url, title="reuters.com", domain="reuters.com")),
     ]
-    good_json = json.dumps(
-        [
-            {
-                "title": "Mass Protests Held Across Major Cities Over Judicial Overhaul",
-                "source_name": "Reuters",
-                "domain_hint": "reuters.com",
-                "published_at": "2026-12-22T10:30:00Z",
-                "summary": "Tens of thousands marched in Tel Aviv and Jerusalem on Sunday urging lawmakers to halt the bill.",
-                "url": "https://hallucinated.example.com/never-use-this",
-            }
-        ]
+    good_story_text = (
+        "### STORY\n"
+        "Headline: Mass Protests Held Across Major Cities Over Judicial Overhaul\n"
+        "Source: Reuters (reuters.com)\n"
+        "Published: 2026-12-22T10:30:00Z\n"
+        "Summary: Tens of thousands marched in Tel Aviv and Jerusalem on Sunday urging lawmakers to halt the bill.\n"
     )
 
     class _FakeModels:
@@ -1396,14 +1391,15 @@ def test_gemini_search_source_grounds_urls_resolves_redirects_and_fails_over() -
                 raise outcome
             return outcome
 
-    # 1. Verify daily quota failover, 400 filter fallback, LOW thinking, no response_mime_type,
-    #    strict grounding URL enforcement, redirect resolution, and excluded domain filtering.
+    # 1. Verify daily quota failover, 400 filter fallback, whole-second time_range_filter,
+    #    LOW thinking, no response_mime_type, strict grounding URL enforcement, redirect resolution,
+    #    and excluded domain filtering.
     demoted: set[str] = set()
     fake_models = _FakeModels(
         [
             RuntimeError("429 RESOURCE_EXHAUSTED: free_tier_requests per day exceeded"),
             RuntimeError("400 INVALID_ARGUMENT: time_range_filter unsupported"),
-            make_response(good_json, good_chunks),
+            make_response(good_story_text, good_chunks),
         ]
     )
     source = GeminiSearchSource(
@@ -1429,6 +1425,10 @@ def test_gemini_search_source_grounds_urls_resolves_redirects_and_fails_over() -
     gs_tool = first_cfg.tools[0].google_search
     assert gs_tool is not None
     assert gs_tool.time_range_filter is not None
+    assert gs_tool.time_range_filter.start_time is not None
+    assert gs_tool.time_range_filter.start_time.microsecond == 0
+    assert gs_tool.time_range_filter.end_time is not None
+    assert gs_tool.time_range_filter.end_time.microsecond == 0
     assert gs_tool.exclude_domains is None
 
     # Third call retried on fallback model with plain GoogleSearch()
@@ -1438,16 +1438,15 @@ def test_gemini_search_source_grounds_urls_resolves_redirects_and_fails_over() -
 
     assert len(articles) == 1
     assert articles[0].url == canonical_url
-    assert "hallucinated.example.com" not in articles[0].url
     assert articles[0].source_name == "Reuters"
     assert articles[0].provider == "gemini_search"
     assert articles[0].published_at is not None and articles[0].published_at.year == 2026
 
-    # 2. Fallback to grounding_chunks + grounding_supports when model text is non-JSON
+    # 2. Fallback to grounding_chunks + grounding_supports when model text has no ### STORY blocks
     fallback_models = _FakeModels(
         [
             make_response(
-                "Sorry, here is plain prose instead of JSON.",
+                "Sorry, here is plain prose instead of structured blocks.",
                 [SimpleNamespace(web=SimpleNamespace(uri=redirect_url, title="Reuters World Report", domain="reuters.com"))],
                 supports=[
                     SimpleNamespace(
@@ -1469,6 +1468,132 @@ def test_gemini_search_source_grounds_urls_resolves_redirects_and_fails_over() -
     assert fb_articles[0].url == canonical_url
     assert fb_articles[0].title == "Reuters World Report"
     assert "Grounded snippet from Reuters coverage." in fb_articles[0].content
+
+
+def test_gemini_search_source_interactions_api_extracts_url_citations_by_span() -> None:
+    from types import SimpleNamespace
+
+    from news_brief.sources.gemini_search import GeminiSearchSource
+
+    domain = DomainConfig(
+        id="geopolitics_trade_regulation",
+        name="Geopolitics, Trade & Tech Regulation",
+        short_label="Geopolitics & Reg",
+        search_query="global geopolitics trade tariffs antitrust export controls news",
+    )
+
+    redirect_url = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQ_ft_1"
+    canonical_ft = "https://www.ft.com/content/eu-tariff-talks-2026"
+    direct_reuters = "https://www.reuters.com/world/europe/chip-export-rule-2026"
+    excluded_url = "https://www.dailymail.co.uk/tabloid-tariff-piece"
+
+    def http_handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == redirect_url:
+            return httpx.Response(302, headers={"location": canonical_ft})
+        raise AssertionError(f"Unexpected HTTP call: {request.url}")
+
+    http_client = httpx.Client(transport=httpx.MockTransport(http_handler))
+
+    story_1 = (
+        "### STORY\n"
+        "Headline: EU and US Open Fresh Talks on Steel and Tech Tariffs\n"
+        "Source: Financial Times (ft.com)\n"
+        "Published: 2026-12-22\n"
+        "Summary: Negotiators met in Brussels to avert 15% retaliatory duties scheduled for Q1 2027.\n\n"
+    )
+    story_2 = (
+        "### STORY\n"
+        "Headline: Commerce Department Tightens Advanced Packaging Export Rules\n"
+        "Source: Reuters (reuters.com)\n"
+        "Published: 2026-12-22T08:00:00Z\n"
+        "Summary: New licensing thresholds apply to HBM4-class memory assemblies starting February 2027.\n"
+    )
+    full_text = story_1 + story_2
+    s1_start = full_text.index("Negotiators met")
+    s1_end = s1_start + len("Negotiators met in Brussels to avert 15% retaliatory duties scheduled for Q1 2027.")
+    s2_start = full_text.index("New licensing thresholds")
+    s2_end = s2_start + len("New licensing thresholds apply to HBM4-class memory assemblies starting February 2027.")
+
+    interaction = SimpleNamespace(
+        steps=[
+            SimpleNamespace(
+                type="google_search_call",
+                arguments=SimpleNamespace(queries=["EU US tariffs December 2026"]),
+            ),
+            SimpleNamespace(
+                type="model_output",
+                content=[
+                    SimpleNamespace(
+                        type="text",
+                        text=full_text,
+                        annotations=[
+                            SimpleNamespace(
+                                type="url_citation",
+                                url=excluded_url,
+                                title="Daily Mail",
+                                start_index=0,
+                                end_index=20,
+                            ),
+                            SimpleNamespace(
+                                type="url_citation",
+                                url=redirect_url,
+                                title="ft.com",
+                                start_index=s1_start,
+                                end_index=s1_end,
+                            ),
+                            SimpleNamespace(
+                                type="url_citation",
+                                url=direct_reuters,
+                                title="reuters.com",
+                                start_index=s2_start,
+                                end_index=s2_end,
+                            ),
+                        ],
+                    )
+                ],
+            ),
+        ]
+    )
+
+    seen_calls: list[dict[str, object]] = []
+
+    class _FakeInteractions:
+        def create(self, **kwargs: object) -> object:
+            seen_calls.append(kwargs)
+            if len(seen_calls) == 1:
+                raise RuntimeError("404 NOT_FOUND: model gemini-4-helium not found")
+            return interaction
+
+    source = GeminiSearchSource(
+        api_key="gem-key",
+        model="gemini-4-helium",
+        fallback_models=["gemini-3.8-flash"],
+        exclude_domains=["dailymail.co.uk"],
+        retry_wait_seconds=0.0,
+        client=http_client,
+        genai_client=SimpleNamespace(interactions=_FakeInteractions()),
+    )
+    articles = source.fetch_domain(domain, lookback_hours=24, max_articles=6)
+
+    # Verify alias retry gemini-4-helium -> gemini-helium and exact request kwargs
+    assert len(seen_calls) == 2
+    assert seen_calls[0]["model"] == "gemini-4-helium"
+    assert seen_calls[1]["model"] == "gemini-helium"
+    call_kw = seen_calls[1]
+    assert call_kw["tools"] == [{"type": "google_search"}]
+    assert call_kw["store"] is False
+    assert call_kw["generation_config"] == {"temperature": 0.1, "thinking_level": "low"}
+
+    # Verify span-anchored citation matching, redirect resolution, and excluded domain drop
+    assert len(articles) == 2
+    assert articles[0].url == canonical_ft
+    assert articles[0].source_name == "Financial Times"
+    assert articles[0].provider == "gemini_search"
+    assert articles[0].published_at is not None and articles[0].published_at.strftime("%Y-%m-%d") == "2026-12-22"
+    assert articles[1].url == direct_reuters
+    assert articles[1].source_name == "Reuters"
+    assert articles[1].provider == "gemini_search"
+    assert all("dailymail" not in a.url for a in articles)
 
 
 def test_config_and_ingest_wire_gemini_search_and_exa_replacing_gdelt() -> None:

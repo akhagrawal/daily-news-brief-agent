@@ -109,7 +109,12 @@ def _keyword_tokens(text: str) -> set[str]:
 
 def _is_invalid_argument_error(err_str: str) -> bool:
     lower = err_str.lower()
-    return "400" in err_str or "invalid_argument" in lower
+    return (
+        "400" in err_str
+        or "invalid_argument" in lower
+        or "only supported in gemini enterprise" in lower
+        or "not in gemini developer api" in lower
+    )
 
 
 class GeminiSearchSource:
@@ -380,9 +385,10 @@ class GeminiSearchSource:
             max_articles=max_articles,
         )
 
+        # Note: exclude_domains in types.GoogleSearch is Vertex/Enterprise-only in google-genai;
+        # self.exclude_domains is strictly enforced client-side after redirect resolution.
         primary_tool = types.Tool(
             google_search=types.GoogleSearch(
-                exclude_domains=self.exclude_domains or None,
                 time_range_filter=types.Interval(start_time=cutoff, end_time=now),
             )
         )

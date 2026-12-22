@@ -1429,7 +1429,7 @@ def test_gemini_search_source_grounds_urls_resolves_redirects_and_fails_over() -
     gs_tool = first_cfg.tools[0].google_search
     assert gs_tool is not None
     assert gs_tool.time_range_filter is not None
-    assert gs_tool.exclude_domains == ["dailymail.co.uk"]
+    assert gs_tool.exclude_domains is None
 
     # Third call retried on fallback model with plain GoogleSearch()
     third_cfg = seen_calls[2]["config"]

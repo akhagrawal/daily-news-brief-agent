@@ -1262,6 +1262,12 @@ def test_exa_news_source_fetches_full_text_and_trips_auth_circuit_breaker() -> N
     calls: list[dict[str, object]] = []
     long_body = ("Full reporting paragraph on diplomatic talks and demonstrations. " * 40).strip()
 
+    from datetime import datetime, timedelta, timezone
+
+    now_utc = datetime.now(timezone.utc)
+    pub_recent = (now_utc - timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    pub_excluded = (now_utc - timedelta(hours=4)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
     def handler(request: httpx.Request) -> httpx.Response:
         assert str(request.url) == EXA_SEARCH_URL
         assert request.method == "POST"
@@ -1275,13 +1281,13 @@ def test_exa_news_source_fetches_full_text_and_trips_auth_circuit_breaker() -> N
                     {
                         "title": "Demonstrations Expand Across Tel Aviv Over Judicial Proposal",
                         "url": "https://www.reuters.com/world/middle-east/protests-tel-aviv-2026",
-                        "publishedDate": "2026-12-22T09:15:00Z",
+                        "publishedDate": pub_recent,
                         "text": long_body,
                     },
                     {
                         "title": "Excluded Tabloid Coverage",
                         "url": "https://www.dailymail.co.uk/tabloid-politics",
-                        "publishedDate": "2026-12-22T08:00:00Z",
+                        "publishedDate": pub_excluded,
                         "text": "Should be filtered out.",
                     },
                 ],
@@ -1303,13 +1309,14 @@ def test_exa_news_source_fetches_full_text_and_trips_auth_circuit_breaker() -> N
     assert req_body["category"] == "news"
     assert req_body["numResults"] == 10  # capped to stay inside $7/1k tier
     assert "startPublishedDate" in req_body
+    assert "endPublishedDate" in req_body
     assert req_body["contents"] == {"text": {"maxCharacters": 8000}}
     assert req_body["excludeDomains"] == ["dailymail.co.uk"]
 
     assert len(articles) == 1
     assert articles[0].source_name == "Reuters"
     assert articles[0].provider == "exa"
-    assert articles[0].published_at is not None and articles[0].published_at.year == 2026
+    assert articles[0].published_at is not None and articles[0].published_at.year == now_utc.year
     assert len(articles[0].content) >= 1200
     assert len(articles[0].description) <= 400
 
@@ -1374,11 +1381,15 @@ def test_gemini_search_source_grounds_urls_resolves_redirects_and_fails_over() -
         SimpleNamespace(web=SimpleNamespace(uri=excluded_redirect, title="Daily Mail", domain="dailymail.co.uk")),
         SimpleNamespace(web=SimpleNamespace(uri=redirect_url, title="reuters.com", domain="reuters.com")),
     ]
+    from datetime import datetime, timedelta, timezone
+
+    now_utc = datetime.now(timezone.utc)
+    recent_iso = (now_utc - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
     good_story_text = (
         "### STORY\n"
         "Headline: Mass Protests Held Across Major Cities Over Judicial Overhaul\n"
         "Source: Reuters (reuters.com)\n"
-        "Published: 2026-12-22T10:30:00Z\n"
+        f"Published: {recent_iso}\n"
         "Summary: Tens of thousands marched in Tel Aviv and Jerusalem on Sunday urging lawmakers to halt the bill.\n"
     )
 
@@ -1496,18 +1507,24 @@ def test_gemini_search_source_interactions_api_extracts_url_citations_by_span() 
 
     http_client = httpx.Client(transport=httpx.MockTransport(http_handler))
 
+    from datetime import datetime, timedelta, timezone
+
+    now_utc = datetime.now(timezone.utc)
+    recent_date = now_utc.strftime("%Y-%m-%d")
+    recent_iso = (now_utc - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
     story_1 = (
         "### STORY\n"
         "Headline: EU and US Open Fresh Talks on Steel and Tech Tariffs\n"
         "Source: Financial Times (ft.com)\n"
-        "Published: 2026-12-22\n"
+        f"Published: {recent_date}\n"
         "Summary: Negotiators met in Brussels to avert 15% retaliatory duties scheduled for Q1 2027.\n\n"
     )
     story_2 = (
         "### STORY\n"
         "Headline: Commerce Department Tightens Advanced Packaging Export Rules\n"
         "Source: Reuters (reuters.com)\n"
-        "Published: 2026-12-22T08:00:00Z\n"
+        f"Published: {recent_iso}\n"
         "Summary: New licensing thresholds apply to HBM4-class memory assemblies starting February 2027.\n"
     )
     full_text = story_1 + story_2
@@ -1591,7 +1608,7 @@ def test_gemini_search_source_interactions_api_extracts_url_citations_by_span() 
     assert articles[0].url == canonical_ft
     assert articles[0].source_name == "Financial Times"
     assert articles[0].provider == "gemini_search"
-    assert articles[0].published_at is not None and articles[0].published_at.strftime("%Y-%m-%d") == "2026-12-22"
+    assert articles[0].published_at is not None and articles[0].published_at.strftime("%Y-%m-%d") == recent_date
     assert articles[1].url == direct_reuters
     assert articles[1].source_name == "Reuters"
     assert articles[1].provider == "gemini_search"
@@ -1792,6 +1809,213 @@ def test_podcast_corroboration_items_extracts_and_caches_bulletin(tmp_path: obje
     # Without API key returns [] gracefully
     no_key_source = PodcastRSSSource(gemini_api_key=None, client=httpx.Client(transport=httpx.MockTransport(handler)))
     assert no_key_source.fetch_corroboration_items(feeds, lookback_hours=24) == []
+
+
+def test_freshness_guardrails_drop_stale_dates_url_slugs_and_ddnews_datelines() -> None:
+    import json
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    from news_brief.sources.exa import EXA_SEARCH_URL, ExaNewsSource
+    from news_brief.sources.freshness import check_article_staleness
+    from news_brief.sources.gemini_search import GeminiSearchSource
+
+    # 1. Config explicitly excludes ddnews.gov.in
+    cfg = load_brief_config()
+    assert "ddnews.gov.in" in cfg.sources.exclude_domains
+
+    now = datetime(2026, 12, 27, 17, 25, tzinfo=timezone.utc)
+    cutoff = now - timedelta(hours=24)
+    midnight_today = datetime(2026, 12, 27, 0, 0, tzinfo=timezone.utc)
+
+    # 2. Direct helper checks — stale items dropped
+    assert check_article_staleness(
+        url="https://example.com/en/anthropic-nears-1-trillion/",
+        text="Home Top Stories Anthropic 29/05/26 | 10:49 am | Anthropic | funding round",
+        published_at=midnight_today,
+        cutoff=cutoff,
+        now=now,
+    ) is not None
+    assert check_article_staleness(
+        url="https://example.com/en/tech-giants-ramp-up-ai-investments/",
+        text="Tech giants 31/10/25 | 10:52 am | Amazon | Meta | Microsoft",
+        published_at=midnight_today,
+        cutoff=cutoff,
+        now=now,
+    ) is not None
+    assert check_article_staleness(
+        url="https://example.com/2025/10/31/old-capex-story",
+        text="Fresh-looking lead text with no dateline.",
+        published_at=midnight_today,
+        cutoff=cutoff,
+        now=now,
+    ) is not None
+    assert check_article_staleness(
+        url="https://example.com/2026/05/old-round",
+        text="Fresh-looking lead text with no dateline.",
+        published_at=midnight_today,
+        cutoff=cutoff,
+        now=now,
+    ) is not None
+    assert check_article_staleness(
+        url="https://example.com/recent-looking-slug",
+        text="Fresh text.",
+        published_at=datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc),
+        cutoff=cutoff,
+        now=now,
+    ) is not None
+
+    # 3. Direct helper checks — valid fresh articles kept
+    body_referencing_past = (
+        ("Fresh analysis published today covering December 2026 cloud spending trends and updated enterprise guidance across hyperscalers. " * 6)
+        + "In May 2026, Anthropic raised $65 billion and Microsoft renegotiated its cloud pact in April 2026."
+    )
+    assert check_article_staleness(
+        url="https://example.com/2026/12/cloud-capex-outlook",
+        text=body_referencing_past,
+        published_at=datetime(2026, 12, 27, 10, 0, tzinfo=timezone.utc),
+        cutoff=cutoff,
+        now=now,
+    ) is None
+    assert check_article_staleness(
+        url="https://example.com/news/ambiguous-date-story",
+        text="Story header 05/04/26 | 09:00 am | Update",
+        published_at=midnight_today,
+        cutoff=cutoff,
+        now=now,
+    ) is not None
+    assert check_article_staleness(
+        url="https://example.com/2026/12/26/fresh-story",
+        text="Breaking news update from Saturday.",
+        published_at=midnight_today,
+        cutoff=cutoff,
+        now=now,
+    ) is None
+
+    # 4. ExaNewsSource filters stale publishedDate, URL slug, and leading dateline while keeping fresh
+    domain = DomainConfig(
+        id="ai_cloud_compute",
+        name="AI, Cloud & Compute Infrastructure",
+        short_label="AI & Cloud",
+        search_query="AI cloud infrastructure news",
+    )
+    real_now = datetime.now(timezone.utc)
+    recent_iso = (real_now - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    today_midnight = real_now.strftime("%Y-%m-%dT00:00:00Z")
+    old_iso = (real_now - timedelta(days=45)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def exa_handler(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == EXA_SEARCH_URL
+        body = json.loads(request.content.decode("utf-8"))
+        assert "endPublishedDate" in body
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "title": "Stale Published Date Story",
+                        "url": "https://reuters.com/tech/old-published",
+                        "publishedDate": old_iso,
+                        "text": "Old article content.",
+                    },
+                    {
+                        "title": "Stale URL Slug Story",
+                        "url": "https://example.com/2025/10/31/old-slug-story",
+                        "publishedDate": today_midnight,
+                        "text": "Crawler spoofed today's date.",
+                    },
+                    {
+                        "title": "Spoofed DD-Style Leading Dateline Story",
+                        "url": "https://mirror.example.com/en/anthropic-reprint",
+                        "publishedDate": today_midnight,
+                        "text": "Home News 29/05/26 | 10:49 am | Anthropic funding round reprint.",
+                    },
+                    {
+                        "title": "Legitimate Fresh AI Story",
+                        "url": "https://techcrunch.com/fresh-ai-infrastructure",
+                        "publishedDate": recent_iso,
+                        "text": "Fresh reporting published today on new hyperscaler compute expansion.",
+                    },
+                ]
+            },
+        )
+
+    exa = ExaNewsSource(api_key="exa-test", client=httpx.Client(transport=httpx.MockTransport(exa_handler)))
+    exa_results = exa.fetch_domain(domain, lookback_hours=24, max_articles=6)
+    assert [a.url for a in exa_results] == ["https://techcrunch.com/fresh-ai-infrastructure"]
+
+    # 5. GeminiSearchSource drops stale Published date and stale URL slug while keeping fresh story
+    stale_url = "https://example.com/2026/05/29/old-anthropic-story"
+    stale_pub_url = "https://example.com/old-pub-story"
+    fresh_url = "https://www.reuters.com/technology/fresh-cloud-deal"
+    recent_date = real_now.strftime("%Y-%m-%d")
+
+    text_blocks = (
+        "### STORY\n"
+        "Headline: Old Published Date Story\n"
+        "Source: Example (example.com)\n"
+        "Published: 2026-05-29\n"
+        "Summary: Stale funding story from May 2026.\n\n"
+        "### STORY\n"
+        "Headline: Old URL Slug Story\n"
+        "Source: Example (example.com)\n"
+        f"Published: {recent_date}\n"
+        "Summary: Stale URL slug with spoofed date.\n\n"
+        "### STORY\n"
+        "Headline: Fresh Hyperscaler Cloud Expansion\n"
+        "Source: Reuters (reuters.com)\n"
+        f"Published: {recent_date}\n"
+        "Summary: New data center expansion announced today.\n"
+    )
+    s1_start = text_blocks.index("Stale funding")
+    s2_start = text_blocks.index("Stale URL slug")
+    s3_start = text_blocks.index("New data center")
+    interaction = SimpleNamespace(
+        steps=[
+            SimpleNamespace(
+                type="model_output",
+                content=[
+                    SimpleNamespace(
+                        type="text",
+                        text=text_blocks,
+                        annotations=[
+                            SimpleNamespace(
+                                type="url_citation",
+                                url=stale_pub_url,
+                                title="example.com",
+                                start_index=s1_start,
+                                end_index=s1_start + 30,
+                            ),
+                            SimpleNamespace(
+                                type="url_citation",
+                                url=stale_url,
+                                title="example.com",
+                                start_index=s2_start,
+                                end_index=s2_start + 30,
+                            ),
+                            SimpleNamespace(
+                                type="url_citation",
+                                url=fresh_url,
+                                title="reuters.com",
+                                start_index=s3_start,
+                                end_index=s3_start + 30,
+                            ),
+                        ],
+                    )
+                ],
+            )
+        ]
+    )
+
+    gs = GeminiSearchSource(
+        api_key="gem-key",
+        model="gemini-4-helium",
+        resolve_redirects=False,
+        genai_client=SimpleNamespace(interactions=SimpleNamespace(create=lambda **_: interaction)),
+    )
+    gs_results = gs.fetch_domain(domain, lookback_hours=24, max_articles=6)
+    assert [a.url for a in gs_results] == [fresh_url]
+
 
 
 

@@ -11,6 +11,7 @@ import httpx
 
 from news_brief.config import DomainConfig
 from news_brief.models import RawArticle
+from news_brief.sources.freshness import check_article_staleness
 from news_brief.sources.gdelt import _extract_host, _normalize_gdelt_outlet
 
 logger = logging.getLogger(__name__)
@@ -89,13 +90,15 @@ class ExaNewsSource:
         if not self.api_key or not query or self._disabled:
             return []
 
-        cutoff = datetime.now(timezone.utc) - timedelta(hours=max(1, lookback_hours))
+        now = datetime.now(timezone.utc)
+        cutoff = now - timedelta(hours=max(1, lookback_hours))
         body: dict[str, Any] = {
             "query": query,
             "type": self.search_type,
             "category": "news",
             "numResults": min(max(max_articles, 1), 10),
             "startPublishedDate": cutoff.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "endPublishedDate": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "contents": {"text": {"maxCharacters": self.max_text_chars}},
         }
         if self.exclude_domains:
@@ -166,6 +169,22 @@ class ExaNewsSource:
             if self._is_excluded(url):
                 continue
             full_text = _clean_text(item.get("text"), self.max_text_chars)
+            published_at = _parse_iso_datetime(item.get("publishedDate"))
+            stale_reason = check_article_staleness(
+                url=url,
+                text=full_text,
+                published_at=published_at,
+                cutoff=cutoff,
+                now=now,
+            )
+            if stale_reason is not None:
+                logger.info(
+                    "Exa dropped stale result for '%s' (%s): %s",
+                    domain.id,
+                    url,
+                    stale_reason,
+                )
+                continue
             description = full_text[:400]
             articles.append(
                 RawArticle(
@@ -174,7 +193,7 @@ class ExaNewsSource:
                     content=full_text,
                     url=url,
                     source_name=_normalize_gdelt_outlet("", url),
-                    published_at=_parse_iso_datetime(item.get("publishedDate")),
+                    published_at=published_at,
                     domain_id=domain.id,
                     domain_name=domain.name,
                     provider="exa",

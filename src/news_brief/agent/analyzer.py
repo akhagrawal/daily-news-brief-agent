@@ -586,6 +586,8 @@ class GeminiBriefAnalyzer:
                 len(pre_extracted_clusters),
             )
 
+        resolved_brief_date = brief_date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
         if core_clusters:
             core_domains_for_prompt = core_domains_payload or [
                 _domain_spec(d) for d in config.domains
@@ -612,6 +614,8 @@ class GeminiBriefAnalyzer:
                     paragraphs_per_story=config.brief.paragraphs_per_story,
                     domains_json=json.dumps(batch_domains, separators=(",", ":")),
                     allow_reclassification=True,
+                    brief_date=resolved_brief_date,
+                    lookback_hours=config.brief.lookback_hours,
                 )
                 core_out = self._call_structured(
                     model=self.fact_model,
@@ -632,6 +636,14 @@ class GeminiBriefAnalyzer:
                 for d in config.domains
                 if d.id in needed_dedicated_ids
             ]
+            dedicated_lookback = max(
+                (
+                    d.lookback_hours or config.brief.lookback_hours
+                    for d in config.domains
+                    if d.id in needed_dedicated_ids
+                ),
+                default=config.brief.lookback_hours,
+            )
             logger.info(
                 "Pass 1 Dedicated Batch (%s): Deep-dive extraction across %d dedicated/first-party clusters...",
                 self._ordered_candidates(self.fact_model)[0],
@@ -649,6 +661,8 @@ class GeminiBriefAnalyzer:
                 paragraphs_per_story=config.brief.paragraphs_per_story,
                 domains_json=json.dumps(dedicated_domains_payload, separators=(",", ":")),
                 allow_reclassification=False,
+                brief_date=resolved_brief_date,
+                lookback_hours=dedicated_lookback,
             )
             dedicated_out = self._call_structured(
                 model=self.fact_model,

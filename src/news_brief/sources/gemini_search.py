@@ -21,6 +21,7 @@ from news_brief.agent.analyzer import (
 )
 from news_brief.config import DomainConfig
 from news_brief.models import RawArticle
+from news_brief.sources.freshness import check_article_staleness
 from news_brief.sources.gdelt import _DOMAIN_OUTLET_MAP, _extract_host, _normalize_gdelt_outlet
 
 logger = logging.getLogger(__name__)
@@ -859,6 +860,22 @@ class GeminiSearchSource:
             summary = str(item.get("summary") or "").strip()
             if not summary and chunk["snippets"]:
                 summary = " ".join(chunk["snippets"]).strip()
+            published_at = _parse_iso_datetime(item.get("published_at"))
+            stale_reason = check_article_staleness(
+                url=url,
+                text=summary,
+                published_at=published_at,
+                cutoff=cutoff,
+                now=now,
+            )
+            if stale_reason is not None:
+                logger.info(
+                    "Gemini Google Search dropped stale result for '%s' (%s): %s",
+                    domain.id,
+                    url,
+                    stale_reason,
+                )
+                continue
             source_name = _normalize_outlet(
                 str(item.get("source_name") or ""),
                 str(chunk["domain"] or item.get("domain_hint") or ""),
@@ -871,7 +888,7 @@ class GeminiSearchSource:
                     content=summary,
                     url=url,
                     source_name=source_name,
-                    published_at=_parse_iso_datetime(item.get("published_at")),
+                    published_at=published_at,
                     domain_id=domain.id,
                     domain_name=domain.name,
                     provider="gemini_search",
@@ -890,6 +907,21 @@ class GeminiSearchSource:
                 if not title:
                     continue
                 summary = " ".join(chunk["snippets"]).strip()
+                stale_reason = check_article_staleness(
+                    url=url,
+                    text=summary,
+                    published_at=None,
+                    cutoff=cutoff,
+                    now=now,
+                )
+                if stale_reason is not None:
+                    logger.info(
+                        "Gemini Google Search dropped stale fallback chunk for '%s' (%s): %s",
+                        domain.id,
+                        url,
+                        stale_reason,
+                    )
+                    continue
                 source_name = _normalize_outlet(
                     "",
                     str(chunk["domain"] or ""),

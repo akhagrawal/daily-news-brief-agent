@@ -48,6 +48,11 @@ If an article snippet is short, unpack the verified mechanics, structural contex
 cleanly without inventing unstated figures.
 8. NO DUPLICATE EVENTS: Never emit two separate stories about the same underlying event, \
 legislation, deal, or incident — pick only the single strongest, best-sourced cluster.
+9. STRICT FRESHNESS (REJECT STALE/ARCHIVAL ARTICLES): Compare every cluster's content, \
+internal dates, quarters, and events against the provided `Brief Date` and `Freshness Window`. \
+OMIT any cluster whose internal dates, reported quarters, or events clearly indicate it is an \
+archival article from weeks or months earlier — even if its metadata `published_at` timestamp \
+says today.
 """
 
 PASS1_DEDICATED_SYSTEM_PROMPT = """\
@@ -88,6 +93,10 @@ For `frontier_labs_tech_blogs`, `palo_alto_networks_news`, and `news_podcasts`, 
 enterprise tech, cyber, or strategic narrative takeaway (capturing key macro, market, or policy \
 narratives for podcast episodes).
 6. NO FABRICATION: Never invent facts, statistics, quotes, or dates not grounded in the input.
+7. STRICT FRESHNESS: Compare every cluster's content, internal dates, quarters, and events against \
+the provided `Brief Date` and `Freshness Window`. OMIT any dedicated-topic news cluster that is \
+clearly an archival article from weeks or months earlier (even if its metadata `published_at` says \
+today).
 """
 
 PASS2_SYSTEM_PROMPT = """\
@@ -138,10 +147,24 @@ def build_pass1_user_prompt(
     paragraphs_per_story: int = 3,
     domains_json: str = "",
     allow_reclassification: bool = True,
+    brief_date: str | None = None,
+    lookback_hours: int | None = None,
 ) -> str:
     min_p = max(3, min(paragraphs_per_story, 4))
     max_p = 4
     min_floor = max(1, min(min_per_domain, max_per_domain))
+    freshness_line = ""
+    if brief_date:
+        if lookback_hours is not None:
+            freshness_line = (
+                f"Brief Date: {brief_date} (UTC) | Freshness Window: last {lookback_hours} hours "
+                "(omit any cluster whose internal dates, quarters, or events are clearly archival/stale).\n"
+            )
+        else:
+            freshness_line = (
+                f"Brief Date: {brief_date} (UTC) "
+                "(omit any cluster whose internal dates, quarters, or events are clearly archival/stale).\n"
+            )
     domains_block = f"CONFIGURED DOMAINS:\n{domains_json}\n\n" if domains_json else ""
     if domains_json:
         selection_target = (
@@ -162,6 +185,7 @@ def build_pass1_user_prompt(
         else "MUST preserve each cluster's exact `domain_id` without reclassifying stories into another section, delivering deep coverage tailored to each namesake topic."
     )
     return (
+        f"{freshness_line}"
         f"Audience Role: {audience_role}\n"
         f"Strategic Lens: {audience_focus}\n"
         f"{selection_target}"

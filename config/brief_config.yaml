@@ -42,6 +42,7 @@ sources:
     - "breitbart.com"
     - "buzzfeed.com"
     - "tmz.com"
+    - "ddnews.gov.in"
   enable_gdelt: false
   gdelt_max_articles_per_domain: 6
   enable_gemini_search: true

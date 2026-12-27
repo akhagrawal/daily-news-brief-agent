@@ -353,11 +353,16 @@ def test_gemini_analyzer_reclassifies_domain_and_includes_rigor_prompts() -> Non
     pass1_ded_call = fake_models.calls[2]
     pass2_call = fake_models.calls[3]
     assert "CONFIGURED DOMAINS:" in str(pass1_core_batch1["contents"])
+    assert "Brief Date: 2026-12-14 (UTC)" in str(pass1_core_batch1["contents"])
     assert '"min_stories"' in str(pass1_core_batch1["contents"])
     assert "exact `min_stories` floor and `max_stories` cap" in str(pass1_core_batch1["contents"])
     assert "OVERRIDE FEED DRIFT" in str(pass1_core_batch1["config"].system_instruction)
+    assert "STRICT FRESHNESS" in str(pass1_core_batch1["config"].system_instruction)
     assert "CONFIGURED DOMAINS:" in str(pass1_core_batch2["contents"])
+    assert "Brief Date: 2026-12-14 (UTC)" in str(pass1_core_batch2["contents"])
     assert "NO CROSS-DOMAIN RECLASSIFICATION" in str(pass1_ded_call["config"].system_instruction)
+    assert "STRICT FRESHNESS" in str(pass1_ded_call["config"].system_instruction)
+    assert "Brief Date: 2026-12-14 (UTC)" in str(pass1_ded_call["contents"])
     assert '"domain_name":"Macroeconomics, Markets & M&A"' in str(pass2_call["contents"])
     assert '"detailed_analysis"' not in str(pass2_call["contents"])
     assert "STRICTLY preserve attribution" in str(pass2_call["config"].system_instruction)

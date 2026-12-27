@@ -125,7 +125,8 @@ Understanding which path each source typically takes helps you gauge the depth b
 Three simple rules protect quality before AI ever reads a word:
 - **Section Isolation:** `Frontier Labs Tech Blogs` and `News Podcasts` stay completely isolated so first-party marketing claims and opinion commentary are never mixed with objective third-party reporting.
 - **Keyword Gatekeeping:** `Palo Alto Networks News` checks every candidate against a `required_keywords` list (`panw`, `pan-os`, `unit 42`, `prisma`, `cortex`, etc.) so unrelated news about the city of Palo Alto never sneaks in.
-- **Tabloid Exclusion:** Five low-signal or tabloid domains (`dailymail.co.uk`, `nypost.com`, `breitbart.com`, `buzzfeed.com`, `tmz.com`) are automatically filtered out across search and news sources.
+- **Domain Exclusion:** Low-signal tabloids and sites that spoof daily timestamps on old reprints (`dailymail.co.uk`, `nypost.com`, `breitbart.com`, `buzzfeed.com`, `tmz.com`, `ddnews.gov.in`) are automatically filtered out across search and news sources.
+- **Multi-Layer Freshness Checks ([freshness.py](../src/news_brief/sources/freshness.py)):** Exa sends both `startPublishedDate` and `endPublishedDate`, and both Exa and Gemini Search validate every article's `published_at` timestamp, URL date slug (e.g., `/2025/10/31/`), and leading header dateline (e.g., `29/05/26 | 10:49 am`) before accepting it. Pass 1 also receives the `Brief Date` to reject any archival stories that slip through.
 
 | Section | Type | Max Stories | Lookback | RSS Feeds | Search / Exa | Guardian API |
 |---|---|---:|---:|---:|:---:|:---:|
